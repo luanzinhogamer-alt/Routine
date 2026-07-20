@@ -101,7 +101,7 @@
     const today = todayKey();
     const tomorrow = localDate(addDays(new Date(),1));
     return {
-      version: 3,
+      version: 5,
       profile: {
         configured: false,
         name: 'Luan',
@@ -191,6 +191,7 @@
         }
       ],
       notificationLog: {},
+      notes: [],
       audit: []
     };
   }
@@ -204,7 +205,7 @@
       const merged = {
         ...defaults,
         ...parsed,
-        version: 3,
+        version: 5,
         profile:{...defaults.profile,...parsed.profile},
         settings:{...defaults.settings,...parsed.settings},
         focusSession: parsed.focusSession || null
@@ -213,6 +214,41 @@
         merged.tasks = merged.tasks.filter(t => !(t.title==='Revisar pendências prioritárias da Trendwear' && t.status!=='concluida'));
       }
       if (!Array.isArray(merged.recentFoods)) merged.recentFoods=[];
+      if (!Array.isArray(merged.meals)) merged.meals=[];
+      if (!Array.isArray(merged.notes)) merged.notes=[];
+      merged.notes=merged.notes.map(note=>({
+        id:note.id||uid('note'),
+        content:String(note.content||note.text||'').trim(),
+        pinned:Boolean(note.pinned),
+        createdAt:Number(note.createdAt||Date.now()),
+        updatedAt:Number(note.updatedAt||note.createdAt||Date.now())
+      })).filter(note=>note.content);
+      const cleanMealNumber=value=>Math.round(Number(value||0)*10)/10;
+      merged.meals=merged.meals.map(meal=>{
+        const items=Array.isArray(meal.items)?meal.items.map(item=>({
+          id:item.id||uid('mealitem'),
+          foodId:item.foodId||'',
+          code:item.code||'',
+          name:item.name||'Alimento sem nome',
+          brand:item.brand||'',
+          grams:Number(item.grams||0),
+          calories:cleanMealNumber(item.calories||0),
+          protein:cleanMealNumber(item.protein||0),
+          carbs:cleanMealNumber(item.carbs||0),
+          fat:cleanMealNumber(item.fat||0),
+          source:item.source||'legacy'
+        })):[];
+        if(items.length){
+          const totals=items.reduce((acc,item)=>({
+            calories:cleanMealNumber(acc.calories+item.calories),
+            protein:cleanMealNumber(acc.protein+item.protein),
+            carbs:cleanMealNumber(acc.carbs+item.carbs),
+            fat:cleanMealNumber(acc.fat+item.fat)
+          }),{calories:0,protein:0,carbs:0,fat:0});
+          return {...meal,items,...totals,itemCount:items.length};
+        }
+        return {...meal,items:[],itemCount:Number(meal.itemCount||0)};
+      });
       return merged;
     } catch (error) {
       console.error(error);
@@ -521,11 +557,17 @@
   function mealItemsHTML() {
     if(!mealBuilder)return '';
     const totals=mealBuilderTotals();
-    return `<div class="meal-builder-items">
-      <div class="meal-builder-head"><h3>Itens desta refeição</h3><span>${mealBuilder.items.length}</span></div>
-      ${mealBuilder.items.length?mealBuilder.items.map((item,index)=>`<div class="meal-builder-item"><div><strong>${escapeHTML(item.name)}</strong><small>${item.grams} g · ${item.calories} kcal · ${item.protein} g proteína</small></div><button type="button" class="small-icon-btn" data-remove-meal-item="${index}">×</button></div>`).join(''):'<div class="food-search-hint">Adicione um ou mais alimentos. O total será calculado automaticamente.</div>'}
+    return `<div class="meal-builder-items" id="meal-builder-items">
+      <div class="meal-builder-head"><div><h3>Alimentos adicionados</h3><small>${mealBuilder.items.length?`${mealBuilder.items.length} item${mealBuilder.items.length===1?'':'s'} será${mealBuilder.items.length===1?'':'ão'} salvo${mealBuilder.items.length===1?'':'s'} junto${mealBuilder.items.length===1?'':'s'}.`:'Nenhum alimento adicionado ainda.'}</small></div><span>${mealBuilder.items.length}</span></div>
+      ${mealBuilder.items.length?mealBuilder.items.map((item,index)=>`<div class="meal-builder-item"><div class="meal-item-index">${index+1}</div><div class="meal-builder-item-main"><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${item.grams} g · ${item.calories} kcal · P ${item.protein} g · C ${item.carbs} g · G ${item.fat} g</small></div><button type="button" class="small-icon-btn" aria-label="Remover ${escapeHTML(item.name)}" data-remove-meal-item="${index}">×</button></div>`).join(''):'<div class="food-search-hint">Pesquise, escolha a quantidade e toque em “Adicionar à refeição”. Você pode incluir quantos alimentos precisar.</div>'}
       <div class="meal-total"><div><span>Total</span><strong>${totals.calories} kcal</strong></div><div><span>Proteína</span><strong>${totals.protein} g</strong></div><div><span>Carboidrato</span><strong>${totals.carbs} g</strong></div><div><span>Gordura</span><strong>${totals.fat} g</strong></div></div>
     </div>`;
+  }
+
+  function mealDetailItemsHTML(meal) {
+    const items=Array.isArray(meal?.items)?meal.items:[];
+    if(!items.length)return `<div class="notice">Este registro antigo possui apenas o total da refeição. Os alimentos individuais não foram salvos naquela versão.</div>`;
+    return `<div class="meal-detail-list">${items.map((item,index)=>`<div class="meal-detail-item"><div class="meal-item-index">${index+1}</div><div><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${Number(item.grams||0)} g</small></div><div class="meal-detail-kcal"><strong>${round1(item.calories)} kcal</strong><small>P ${round1(item.protein)} · C ${round1(item.carbs)} · G ${round1(item.fat)}</small></div></div>`).join('')}</div>`;
   }
 
   function updateFoodSearchResults() {
@@ -573,6 +615,30 @@
   }
 
 
+  function sortedNotes() {
+    return [...(data.notes||[])].sort((a,b)=>Number(b.pinned)-Number(a.pinned) || Number(b.updatedAt||0)-Number(a.updatedAt||0));
+  }
+
+  function noteTimeText(note) {
+    const date=new Date(note.updatedAt||note.createdAt||Date.now());
+    const sameDay=localDate(date)===todayKey();
+    return `${sameDay?'Hoje':formatDate(localDate(date))} · ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function noteTitle(content) {
+    const first=String(content||'').trim().split(/\n+/)[0]||'Anotação';
+    return first.length>62?`${first.slice(0,59)}…`:first;
+  }
+
+  function renderQuickNotesButton() {
+    const count=(data.notes||[]).length;
+    return `<button class="quick-notes-fab ${data.focusSession?'with-focus':''}" data-action="open-notes" aria-label="Abrir bloco de notas" title="Bloco de notas">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.75 3.75h8.5a2 2 0 0 1 2 2v12.5a2 2 0 0 1-2 2h-8.5a2 2 0 0 1-2-2V5.75a2 2 0 0 1 2-2Z"/><path d="M8 8h6.5M8 11.5h6.5M8 15h4.5M8 2v3.5M14 2v3.5"/></svg>
+      ${count?`<span class="quick-notes-badge">${count>99?'99+':count}</span>`:''}
+    </button>`;
+  }
+
+
   function renderShell(content, active=route) {
     const nav = [
       ['today','⌂','Hoje'],['agenda','▦','Agenda'],['add','＋','Adicionar'],['projects','◇','Projetos'],['more','☰','Mais']
@@ -588,6 +654,7 @@
         </aside>
         <main class="main-content">${content}</main>
         ${renderFocusDock()}
+        ${renderQuickNotesButton()}
         <nav class="bottom-nav" aria-label="Navegação principal">
           ${nav.map(([v,i,l])=>`<button data-nav="${v}" class="nav-btn ${active===v?'active':''} ${v==='add'?'add-main':''}"><span class="nav-icon">${i}</span><span>${l}</span></button>`).join('')}
         </nav>
@@ -836,7 +903,7 @@
       <div class="section-title"><h2>Sugestões com o que existe</h2><button data-nav="inventory">Editar estoque</button></div>
       ${suggestions.map(s=>`<div class="card-flat" style="margin-bottom:8px"><strong>${escapeHTML(s.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:.82rem">${escapeHTML(s.text)}</p><span class="chip ${s.warning?'warn':'good'}">${s.warning?'Atenção':'Possível agora'}</span></div>`).join('')}
       <div class="section-title"><h2>Refeições de hoje</h2></div>
-      <div class="list">${meals.length?meals.map(m=>`<div class="list-item"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal${m.protein?` · P ${m.protein} g`:''}${m.carbs?` · C ${m.carbs} g`:''}${m.fat?` · G ${m.fat} g`:''}${m.items?.length?` · ${m.items.length} item${m.items.length===1?'':'s'}`:''}</p></div><div class="list-actions"><button class="small-icon-btn" data-delete-meal="${m.id}">×</button></div></div>`).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
+      <div class="list meal-history-list">${meals.length?meals.map(m=>{const itemCount=Array.isArray(m.items)?m.items.length:Number(m.itemCount||0);const preview=Array.isArray(m.items)&&m.items.length?m.items.slice(0,3).map(i=>i.name).join(', '):'';return `<div class="list-item meal-history-card"><button type="button" class="meal-history-main" data-open-meal="${m.id}"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal${m.protein?` · P ${m.protein} g`:''}${m.carbs?` · C ${m.carbs} g`:''}${m.fat?` · G ${m.fat} g`:''}</p>${preview?`<small>${escapeHTML(preview)}${m.items.length>3?'…':''}</small>`:'<small>Toque para ver os detalhes disponíveis.</small>'}</div><span class="meal-view-label">${itemCount?`Ver ${itemCount} alimento${itemCount===1?'':'s'}`:'Ver detalhes'} ›</span></button><div class="list-actions"><button class="small-icon-btn" aria-label="Excluir refeição" data-delete-meal="${m.id}">×</button></div></div>`}).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
       <div class="notice" style="margin-top:16px">A meta de 3.000 kcal foi definida por você. O aplicativo trabalha com estimativas e não substitui orientação nutricional.</div></section>`;
     return renderShell(page,'more');
   }
@@ -939,7 +1006,7 @@
       <div class="card"><h2>Backup</h2><div class="action-grid"><button class="btn" data-action="export-data">Exportar arquivo</button><label class="btn" style="display:grid;place-items:center;cursor:pointer">Importar arquivo<input type="file" id="import-data" accept="application/json" hidden></label></div></div>
       <div class="card"><h2>Segurança</h2><button class="btn" data-action="change-pin">Alterar PIN</button><button class="btn ghost" data-action="lock-now" style="margin-left:6px">Bloquear agora</button></div>
       <div class="card danger-zone"><h2>Zona de cuidado</h2><p style="color:var(--muted)">Apagar dados remove tudo deste aparelho. Exporte um backup antes.</p><button class="btn warn" data-action="reset-app">Apagar todos os dados</button></div>
-      <p class="metric-sub" style="text-align:center">ROTINA v1.2 · busca nutricional automática</p></section>`;
+      <p class="metric-sub" style="text-align:center">ROTINA v1.4 · bloco de notas rápido</p></section>`;
     return renderShell(page,'more');
   }
 
@@ -988,17 +1055,43 @@
     if (type==='meal') {
       if(!mealBuilder)resetMealBuilder();
       content=`<h2>Registrar refeição</h2><p>Pesquise o alimento, selecione o resultado e informe os gramas. Calorias e macronutrientes serão calculados automaticamente.</p>
-      <form id="meal-form" class="form-grid meal-builder-form">
+      <div id="meal-form" class="form-grid meal-builder-form">
         <div class="form-grid two"><div class="field"><label>Nome da refeição</label><input id="meal-name" name="name" value="${escapeHTML(mealBuilder.name)}" required></div><div class="field"><label>Horário</label><input id="meal-time" name="time" type="time" value="${mealBuilder.time}"></div></div>
-        <div class="field food-search-field"><label>Pesquisar alimento ou produto</label><input id="food-search-input" autocomplete="off" placeholder="Ex.: arroz branco, pão francês, leite…" value="${escapeHTML(mealBuilder.query)}"><small>Resultados comuns aparecem primeiro. Produtos de marcas são buscados online.</small></div>
+        <div class="field food-search-field"><label>Pesquisar alimento ou produto</label><input id="food-search-input" type="search" enterkeyhint="search" autocomplete="off" placeholder="Ex.: arroz branco, pão francês, leite…" value="${escapeHTML(mealBuilder.query)}"><small>Resultados comuns aparecem primeiro. Produtos de marcas são buscados online. Pressionar Enter seleciona o primeiro resultado, mas nunca salva a refeição sozinho.</small></div>
         <div id="food-search-results" class="food-search-results">${foodSearchResultsHTML()}</div>
         <div id="meal-selected-food">${selectedFoodHTML()}</div>
         ${mealItemsHTML()}
         <button type="button" class="btn soft full" data-action="toggle-manual-food">${mealBuilder.manual?'Fechar inclusão manual':'Não encontrou? Inserir manualmente'}</button>
         ${mealBuilder.manual?`<div class="manual-food-box"><h3>Alimento manual</h3><div class="form-grid two"><div class="field"><label>Nome</label><input id="manual-food-name" placeholder="Ex.: bolo caseiro"></div><div class="field"><label>Gramas</label><input id="manual-food-grams" type="number" min="1" value="100"></div></div><div class="form-grid two"><div class="field"><label>kcal por 100 g</label><input id="manual-food-kcal" type="number" min="0" value="0"></div><div class="field"><label>Proteína por 100 g</label><input id="manual-food-protein" type="number" min="0" step="0.1" value="0"></div></div><div class="form-grid two"><div class="field"><label>Carboidrato por 100 g</label><input id="manual-food-carbs" type="number" min="0" step="0.1" value="0"></div><div class="field"><label>Gordura por 100 g</label><input id="manual-food-fat" type="number" min="0" step="0.1" value="0"></div></div><button type="button" class="btn full" data-action="add-manual-food">Adicionar alimento manual</button></div>`:''}
         <div class="notice">Valores nutricionais são aproximados. Em produtos industrializados, confira o rótulo quando houver diferença.</div>
-        <button class="btn primary full" ${mealBuilder.items.length?'':'disabled'}>Salvar refeição</button>
-      </form>`;
+        <button type="button" class="btn primary full" data-action="save-meal" ${mealBuilder.items.length?'':'disabled'}>Salvar refeição com ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'}</button>
+      </div>`;
+    } else if (type==='meal-details') {
+      const meal=data.meals.find(m=>m.id===payload.id);
+      if(!meal){content=`<h2>Refeição não encontrada</h2><p>Este registro pode ter sido removido.</p>`;}
+      else {
+        const itemCount=Array.isArray(meal.items)?meal.items.length:Number(meal.itemCount||0);
+        content=`<div class="eyebrow">${formatDate(meal.date)} · ${meal.time}</div><h2>${escapeHTML(meal.name)}</h2><p>${itemCount?`${itemCount} alimento${itemCount===1?'':'s'} registrado${itemCount===1?'':'s'} nesta refeição.`:'Resumo nutricional registrado.'}</p>
+          <div class="meal-detail-total"><div><span>Calorias</span><strong>${round1(meal.calories)} kcal</strong></div><div><span>Proteína</span><strong>${round1(meal.protein)} g</strong></div><div><span>Carboidrato</span><strong>${round1(meal.carbs)} g</strong></div><div><span>Gordura</span><strong>${round1(meal.fat)} g</strong></div></div>
+          <div class="section-title"><h2>Alimentos registrados</h2></div>
+          ${mealDetailItemsHTML(meal)}
+          <button type="button" class="btn full" data-close-modal>Fechar</button>`;
+      }
+    } else if (type==='notes') {
+      const notes=sortedNotes();
+      content=`<div class="eyebrow">Captura sem atrapalhar o dia</div><h2>Bloco de notas</h2><p>Anote algo rapidamente para não depender da memória. Depois você pode transformar a anotação em tarefa.</p>
+        <form id="note-form" class="form-grid note-quick-form">
+          <div class="field"><label>Nova anotação</label><textarea name="content" rows="4" maxlength="2000" placeholder="Ex.: lembrar de conferir a medida da camisa do cliente João" required autofocus></textarea></div>
+          <button class="btn primary full" type="submit">Salvar anotação</button>
+        </form>
+        <div class="section-title"><h2>Suas anotações</h2><span class="chip">${notes.length}</span></div>
+        <div class="notes-list">${notes.length?notes.map(note=>`<article class="note-card ${note.pinned?'pinned':''}">
+          <button type="button" class="note-content-button" data-action="edit-note" data-id="${note.id}"><strong>${note.pinned?'📌 ':''}${escapeHTML(noteTitle(note.content))}</strong><p>${escapeHTML(note.content)}</p><small>${noteTimeText(note)}</small></button>
+          <div class="note-actions"><button type="button" class="btn compact" data-action="toggle-note-pin" data-id="${note.id}">${note.pinned?'Desafixar':'Fixar'}</button><button type="button" class="btn compact soft" data-action="note-to-task" data-id="${note.id}">Virar tarefa</button><button type="button" class="btn compact ghost" data-action="delete-note" data-id="${note.id}">Excluir</button></div>
+        </article>`).join(''):'<div class="empty"><span class="emoji">📝</span><strong>Nenhuma anotação ainda.</strong><p>Use este espaço para capturar algo antes que você esqueça.</p></div>'}</div>`;
+    } else if (type==='note-edit') {
+      const note=(data.notes||[]).find(n=>n.id===payload.id);
+      if(!note){content='<h2>Anotação não encontrada</h2><p>Ela pode ter sido removida.</p>';} else content=`<div class="eyebrow">Editar anotação</div><h2>${escapeHTML(noteTitle(note.content))}</h2><p>As alterações serão mantidas neste aparelho.</p><form id="note-edit-form" class="form-grid"><input type="hidden" name="id" value="${note.id}"><div class="field"><label>Texto</label><textarea name="content" rows="8" maxlength="2000" required>${escapeHTML(note.content)}</textarea></div><label class="check-line"><input type="checkbox" name="pinned" ${note.pinned?'checked':''}> Manter fixada no topo</label><button class="btn primary full">Salvar alterações</button></form>`;
     } else if (type==='food') {
       const item=payload.id?data.inventory.find(i=>i.id===payload.id):null;
       content=`<h2>${item?'Editar':'Adicionar'} alimento</h2><p>Cadastre somente o que realmente está disponível.</p><form id="food-form" class="form-grid"><input type="hidden" name="id" value="${item?.id||''}"><div class="field"><label>Nome</label><input name="name" value="${escapeHTML(item?.name||'')}" required></div><div class="form-grid two"><div class="field"><label>Quantidade</label><input type="number" step="0.1" name="quantity" value="${item?.quantity||1}"></div><div class="field"><label>Unidade</label><input name="unit" value="${escapeHTML(item?.unit||'unidades')}"></div></div><div class="form-grid two"><div class="field"><label>Calorias por porção</label><input type="number" name="calories" value="${item?.calories||0}"></div><div class="field"><label>Proteína por porção</label><input type="number" name="protein" value="${item?.protein||0}"></div></div><div class="field"><label>Onde está?</label><input name="location" value="${escapeHTML(item?.location||'Casa')}"></div><button class="btn primary full">Salvar alimento</button></form>`;
@@ -1216,10 +1309,16 @@
       switch(action.dataset.action){
         case 'add-water': addWater(); break;
         case 'quick-meal': openModal('meal'); break;
+        case 'open-notes': openModal('notes'); setTimeout(()=>document.querySelector('#note-form textarea')?.focus(),0); break;
+        case 'edit-note': openModal('note-edit',{id}); break;
+        case 'toggle-note-pin': {const note=(data.notes||[]).find(n=>n.id===id);if(note){note.pinned=!note.pinned;note.updatedAt=Date.now();saveData();openModal('notes');}} break;
+        case 'delete-note': if(confirm('Excluir esta anotação?')){data.notes=(data.notes||[]).filter(n=>n.id!==id);saveData();openModal('notes');showToast('Anotação excluída.');} break;
+        case 'note-to-task': {const note=(data.notes||[]).find(n=>n.id===id);if(note){const now=new Date();createTask({title:noteTitle(note.content),description:note.content,category:'outros',date:todayKey(),time:`${pad(now.getHours())}:${pad(now.getMinutes())}`,deadline:todayKey(),importance:3,urgency:2,energy:'media',duration:10,nextAction:'Releia a anotação e defina o primeiro passo concreto.'});data.notes=data.notes.filter(n=>n.id!==id);saveData();closeModal();render();showToast('Anotação transformada em tarefa para hoje.');}} break;
         case 'clear-selected-food': if(mealBuilder){mealBuilder.selected=null;renderModal();} break;
-        case 'add-selected-food': if(mealBuilder?.selected){const grams=Math.max(1,Number(mealBuilder.grams||100));const calc=foodForGrams(mealBuilder.selected,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:mealBuilder.selected.id||'',code:mealBuilder.selected.code||'',name:mealBuilder.selected.name,brand:mealBuilder.selected.brand||'',grams,...calc,source:mealBuilder.selected.source||'manual'});rememberFood(mealBuilder.selected);mealBuilder.selected=null;mealBuilder.query='';mealBuilder.results=[];renderModal();showToast('Alimento adicionado à refeição.');} break;
+        case 'add-selected-food': if(mealBuilder?.selected){const selected={...mealBuilder.selected};const grams=Math.max(1,Number(mealBuilder.grams||100));const calc=foodForGrams(selected,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:selected.id||'',code:selected.code||'',name:selected.name,brand:selected.brand||'',grams,...calc,source:selected.source||'manual'});rememberFood(selected);mealBuilder.selected=null;mealBuilder.query='';mealBuilder.results=[];renderModal();setTimeout(()=>document.getElementById('meal-builder-items')?.scrollIntoView({behavior:'smooth',block:'nearest'}),0);showToast(`${selected.name} adicionado. Agora há ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'} na refeição.`);} break;
         case 'toggle-manual-food': if(mealBuilder){mealBuilder.manual=!mealBuilder.manual;renderModal();} break;
-        case 'add-manual-food': if(mealBuilder){const name=document.getElementById('manual-food-name')?.value.trim();const grams=Math.max(1,Number(document.getElementById('manual-food-grams')?.value||100));const food={id:uid('manual'),name,brand:'Inserido manualmente',kcal:Number(document.getElementById('manual-food-kcal')?.value||0),protein:Number(document.getElementById('manual-food-protein')?.value||0),carbs:Number(document.getElementById('manual-food-carbs')?.value||0),fat:Number(document.getElementById('manual-food-fat')?.value||0),source:'manual'};if(!name){showToast('Informe o nome do alimento.');break;}const calc=foodForGrams(food,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:food.id,name:food.name,brand:food.brand,grams,...calc,source:'manual'});rememberFood(food);mealBuilder.manual=false;renderModal();showToast('Alimento manual adicionado.');} break;
+        case 'add-manual-food': if(mealBuilder){const name=document.getElementById('manual-food-name')?.value.trim();const grams=Math.max(1,Number(document.getElementById('manual-food-grams')?.value||100));const food={id:uid('manual'),name,brand:'Inserido manualmente',kcal:Number(document.getElementById('manual-food-kcal')?.value||0),protein:Number(document.getElementById('manual-food-protein')?.value||0),carbs:Number(document.getElementById('manual-food-carbs')?.value||0),fat:Number(document.getElementById('manual-food-fat')?.value||0),source:'manual'};if(!name){showToast('Informe o nome do alimento.');break;}const calc=foodForGrams(food,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:food.id,name:food.name,brand:food.brand,grams,...calc,source:'manual'});rememberFood(food);mealBuilder.manual=false;renderModal();setTimeout(()=>document.getElementById('meal-builder-items')?.scrollIntoView({behavior:'smooth',block:'nearest'}),0);showToast(`${name} adicionado. Agora há ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'} na refeição.`);} break;
+        case 'save-meal': if(mealBuilder?.items?.length){const totals=mealBuilderTotals();const items=mealBuilder.items.map(i=>({...i,id:i.id||uid('mealitem')}));data.meals.push({id:uid('meal'),date:todayKey(),time:mealBuilder.time,name:mealBuilder.name.trim()||defaultMealName(),calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,itemCount:items.length,items,createdAt:Date.now()});saveData();closeModal();render();showToast(`Refeição salva com ${items.length} alimento${items.length===1?'':'s'} e ${totals.calories} kcal.`);}else showToast('Adicione pelo menos um alimento.'); break;
         case 'add-food': openModal('food'); break;
         case 'add-shopping': openModal('shopping'); break;
         case 'add-bill': openModal('bill'); break;
@@ -1252,6 +1351,7 @@
       }
       return;
     }
+    const openMeal=event.target.closest('[data-open-meal]');if(openMeal){openModal('meal-details',{id:openMeal.dataset.openMeal});return;}
     const editFood=event.target.closest('[data-edit-food]');if(editFood){openModal('food',{id:editFood.dataset.editFood});return;}
     const deleteFood=event.target.closest('[data-delete-food]');if(deleteFood&&confirm('Remover este alimento do estoque?')){data.inventory=data.inventory.filter(x=>x.id!==deleteFood.dataset.deleteFood);saveData();render();return;}
     const deleteMeal=event.target.closest('[data-delete-meal]');if(deleteMeal){data.meals=data.meals.filter(x=>x.id!==deleteMeal.dataset.deleteMeal);saveData();render();return;}
@@ -1260,6 +1360,21 @@
     const deleteWorkout=event.target.closest('[data-delete-workout]');if(deleteWorkout){data.workouts=data.workouts.filter(x=>x.id!==deleteWorkout.dataset.deleteWorkout);saveData();render();return;}
     const deleteWeight=event.target.closest('[data-delete-weight]');if(deleteWeight){data.weights=data.weights.filter(x=>x.id!==deleteWeight.dataset.deleteWeight);saveData();render();return;}
     const focusToggle=event.target.closest('[data-focus-toggle]');if(focusToggle){toggleFocusClock(focusToggle);return;}
+  });
+
+  document.addEventListener('keydown', event=>{
+    if(event.key!=='Enter'||!mealBuilder)return;
+    if(event.target.id==='food-search-input'){
+      event.preventDefault();
+      const first=mealBuilder.results?.[0];
+      if(first){mealBuilder.selected=first;mealBuilder.grams=100;renderModal();setTimeout(()=>document.getElementById('meal-food-grams')?.select(),0);}
+      else showToast('Digite ao menos duas letras e escolha um resultado.');
+      return;
+    }
+    if(event.target.id==='meal-food-grams'){
+      event.preventDefault();
+      document.querySelector('[data-action="add-selected-food"]')?.click();
+    }
   });
 
   document.addEventListener('input', event=>{
@@ -1283,6 +1398,13 @@
       if(obj.pin!==obj.confirm){showToast('Os PINs não conferem.');return;}
       data.profile.name=obj.name.trim()||'Luan'; data.profile.pinHash=await hashText(obj.pin); data.profile.pinHashLength=obj.pin.length; saveData(); onboardingStep=3; render(); return;
     }
+    if(formId==='note-form'){
+      const content=String(obj.content||'').trim();if(!content){showToast('Digite alguma coisa para salvar.');return;}
+      data.notes.push({id:uid('note'),content,pinned:false,createdAt:Date.now(),updatedAt:Date.now()});saveData();openModal('notes');showToast('Anotação salva.');setTimeout(()=>document.querySelector('#note-form textarea')?.focus(),0);return;
+    }
+    if(formId==='note-edit-form'){
+      const note=(data.notes||[]).find(n=>n.id===obj.id);if(note){note.content=String(obj.content||'').trim();note.pinned=fd.has('pinned');note.updatedAt=Date.now();saveData();openModal('notes');showToast('Anotação atualizada.');}return;
+    }
     if(formId==='task-form'){
       createTask({...obj,moneyDependent:fd.has('moneyDependent')}); showToast('Tarefa salva e mantida visível na agenda.');navigate('today'); return;
     }
@@ -1297,10 +1419,11 @@
       return;
     }
     if(formId==='meal-form'){
+      if(document.activeElement?.id==='food-search-input'||document.activeElement?.id==='meal-food-grams')return;
       if(!mealBuilder?.items?.length){showToast('Adicione pelo menos um alimento.');return;}
-      const totals=mealBuilderTotals();
-      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time||mealBuilder.time,name:obj.name||mealBuilder.name,calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,items:mealBuilder.items.map(i=>({...i})),createdAt:Date.now()});
-      saveData();closeModal();render();showToast(`Refeição registrada: ${totals.calories} kcal.`);return;
+      const totals=mealBuilderTotals();const items=mealBuilder.items.map(i=>({...i,id:i.id||uid('mealitem')}));
+      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time||mealBuilder.time,name:obj.name||mealBuilder.name,calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,itemCount:items.length,items,createdAt:Date.now()});
+      saveData();closeModal();render();showToast(`Refeição salva com ${items.length} alimento${items.length===1?'':'s'}.`);return;
     }
     if(formId==='food-form'){
       const item={id:obj.id||uid('food'),name:obj.name,quantity:Number(obj.quantity),unit:obj.unit,calories:Number(obj.calories),protein:Number(obj.protein),location:obj.location,createdAt:Date.now()};const idx=data.inventory.findIndex(x=>x.id===item.id);if(idx>=0)data.inventory[idx]={...data.inventory[idx],...item};else data.inventory.push(item);saveData();closeModal();render();showToast('Estoque atualizado.');return;

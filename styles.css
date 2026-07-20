@@ -341,3 +341,74 @@ body:has(.focus-dock) .app-shell { padding-bottom: calc(170px + var(--safe-botto
 @media (max-width:380px){
   .nutrition-preview,.meal-total { grid-template-columns:repeat(2,1fr); }
 }
+
+/* ROTINA 1.3 — múltiplos alimentos e histórico detalhado */
+.meal-builder-head > div { min-width:0; }
+.meal-builder-head small { display:block; margin-top:3px; color:var(--muted); font-size:.68rem; line-height:1.35; }
+.meal-item-index { width:25px; height:25px; min-width:25px !important; border-radius:50%; display:grid !important; place-items:center; background:color-mix(in srgb,var(--primary) 10%,var(--paper)); color:var(--primary); font-weight:900; font-size:.7rem; }
+.meal-builder-item-main { flex:1; min-width:0; display:grid; gap:2px; }
+.meal-builder-item-main span { color:var(--muted); font-size:.65rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meal-builder-item-main small { white-space:normal; line-height:1.35; }
+.meal-history-list { gap:9px; }
+.meal-history-card { padding:0; overflow:hidden; align-items:stretch; }
+.meal-history-main { flex:1; min-width:0; border:0; background:transparent; color:var(--text); text-align:left; padding:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer; }
+.meal-history-main > div { min-width:0; }
+.meal-history-main h3 { margin:0 0 4px; }
+.meal-history-main p { margin:0; color:var(--muted); font-size:.75rem; }
+.meal-history-main small { display:block; margin-top:5px; color:var(--muted); font-size:.68rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meal-view-label { flex:none; color:var(--primary); font-size:.7rem; font-weight:850; white-space:nowrap; }
+.meal-history-card .list-actions { padding:8px 8px 8px 0; align-self:center; }
+.meal-detail-total { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin:14px 0 18px; }
+.meal-detail-total > div { text-align:center; border:1px solid var(--line); background:color-mix(in srgb,var(--primary) 5%,var(--paper)); border-radius:12px; padding:9px 5px; }
+.meal-detail-total span,.meal-detail-total small { display:block; color:var(--muted); font-size:.6rem; }
+.meal-detail-total strong { display:block; margin-top:3px; font-size:.82rem; }
+.meal-detail-list { display:grid; gap:8px; margin-bottom:14px; }
+.meal-detail-item { display:grid; grid-template-columns:25px minmax(0,1fr) auto; align-items:center; gap:9px; border:1px solid var(--line); border-radius:13px; padding:10px; }
+.meal-detail-item > div:nth-child(2) { min-width:0; display:grid; gap:2px; }
+.meal-detail-item strong { font-size:.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meal-detail-item span,.meal-detail-item small { color:var(--muted); font-size:.65rem; }
+.meal-detail-kcal { text-align:right; }
+.meal-detail-kcal strong { display:block; white-space:nowrap; }
+.meal-detail-kcal small { display:block; margin-top:3px; white-space:nowrap; }
+@media (max-width:420px){
+  .meal-detail-total { grid-template-columns:repeat(2,1fr); }
+  .meal-history-main { align-items:flex-start; flex-direction:column; }
+  .meal-view-label { align-self:flex-start; }
+}
+
+/* v1.4 — bloco de notas rápido */
+.quick-notes-fab {
+  position: fixed;
+  z-index: 47;
+  right: 14px;
+  bottom: calc(94px + var(--safe-bottom));
+  width: 48px;
+  height: 48px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--paper-solid) 94%, transparent);
+  color: var(--warn);
+  box-shadow: 0 10px 28px rgba(32,24,18,.18);
+  backdrop-filter: blur(14px);
+  cursor: pointer;
+}
+.quick-notes-fab.with-focus { bottom: calc(164px + var(--safe-bottom)); }
+.quick-notes-fab svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.quick-notes-fab:active { transform: scale(.96); }
+.quick-notes-badge { position: absolute; right: -5px; top: -6px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: 999px; background: var(--primary); color: white; border: 2px solid var(--paper-solid); font-size: .64rem; font-weight: 900; }
+.note-quick-form textarea, .note-card p { white-space: pre-wrap; }
+.notes-list { display: grid; gap: 10px; }
+.note-card { border: 1px solid var(--line); border-radius: 16px; background: var(--paper); overflow: hidden; }
+.note-card.pinned { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--paper)); }
+.note-content-button { width: 100%; border: 0; background: transparent; color: var(--ink); padding: 13px 13px 9px; text-align: left; cursor: pointer; }
+.note-content-button strong { display: block; font-size: .92rem; }
+.note-content-button p { margin: 6px 0; color: var(--muted); font-size: .8rem; line-height: 1.45; max-height: 4.4em; overflow: hidden; }
+.note-content-button small { color: var(--muted); font-size: .68rem; }
+.note-actions { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; padding: 0 10px 10px; }
+.check-line { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:.86rem; }
+@media (min-width:760px) {
+  .quick-notes-fab { right: 26px; bottom: 26px; width: 52px; height: 52px; }
+  .quick-notes-fab.with-focus { bottom: 100px; }
+}
