@@ -1,0 +1,28 @@
+ROTINA v1.0 — TESTES EXECUTADOS
+
+Data: 20/07/2026
+
+Fluxos validados em navegador móvel automatizado:
+
+1. Primeira configuração.
+2. Criação e confirmação do PIN.
+3. Tela Hoje e rotina-base.
+4. Registro de água.
+5. Registro de refeição e atualização das calorias.
+6. Criação de tarefa.
+7. Agenda diária.
+8. Projetos Trendwear e Quadro Já.
+9. Atualização de saldo financeiro.
+10. Cadastro de conta a pagar.
+11. Estoque de alimentos.
+12. Tarefas pausadas, reagendadas e engavetadas.
+13. Primeiro reagendamento normal.
+14. Segundo reagendamento consciente.
+15. Marcação automática como Engavetada.
+16. Geração do contexto e abertura do ChatGPT.
+17. Renderização mobile em 390 x 844.
+18. Validação de sintaxe do JavaScript.
+
+Resultado final: nenhum erro de JavaScript nos fluxos testados.
+
+Observação: despertador e QR Code não fazem parte desta entrega, conforme solicitado.

@@ -1,0 +1,1007 @@
+/* ROTINA — aplicativo pessoal local-first. Sem dependências externas. */
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'rotina_app_v1';
+  const SESSION_UNLOCK = 'rotina_unlocked';
+  const DAY_NAMES = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  const MONTH_NAMES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const CATEGORY_META = {
+    alimentacao: { label:'Alimentação', icon:'🍽️', color:'#d7982d' },
+    agua: { label:'Água', icon:'💧', color:'#356a9a' },
+    sono: { label:'Sono', icon:'🌙', color:'#6f52a3' },
+    trendwear: { label:'Trendwear', icon:'👕', color:'#355c7d' },
+    quadroja: { label:'Quadro Já', icon:'🖼️', color:'#b3261e' },
+    academia: { label:'Academia', icon:'🏋️', color:'#2e7d52' },
+    igreja: { label:'Igreja', icon:'⛪', color:'#7b5ea7' },
+    japones: { label:'Japonês', icon:'🇯🇵', color:'#c33b32' },
+    organizacao: { label:'Organização', icon:'🧹', color:'#627d57' },
+    financas: { label:'Finanças', icon:'💰', color:'#9b6a18' },
+    diversao: { label:'Diversão', icon:'🎮', color:'#4e6aa8' },
+    compras: { label:'Compras', icon:'🛒', color:'#a55b24' },
+    saude: { label:'Saúde', icon:'❤️', color:'#a42b43' },
+    outros: { label:'Outros', icon:'📌', color:'#6e6965' }
+  };
+
+  const DEVOTIONALS = [
+    { ref:'Salmos 118:24', verse:'Este é o dia que o Senhor fez; vamos nos alegrar e viver este dia com gratidão.', reflection:'O dia não precisa começar perfeito para ter valor. Comece reconhecendo que você recebeu uma nova oportunidade para agir com sabedoria.', prayer:'Senhor, obrigado por este novo dia. Dá-me clareza para o que importa, força para começar e humildade para depender de Ti.' },
+    { ref:'Provérbios 16:3', verse:'Consagre ao Senhor tudo o que você faz, e os seus planos serão firmados.', reflection:'Planejar é importante, mas não precisamos carregar tudo sozinhos. Entregue suas tarefas a Deus e faça com fidelidade o próximo passo.', prayer:'Senhor, entrego a Ti meu trabalho, meus projetos e minhas preocupações. Orienta minhas decisões e firma meus passos.' },
+    { ref:'Filipenses 4:6-7', verse:'Apresente a Deus suas necessidades com oração, súplica e gratidão.', reflection:'Quando a mente estiver cheia, transforme a preocupação em uma conversa com Deus. Gratidão e oração ajudam a colocar cada coisa no lugar.', prayer:'Pai, recebe minhas preocupações. Guarda meu coração e minha mente e ajuda-me a viver este dia em paz.' },
+    { ref:'Isaías 41:10', verse:'Não tema, porque Eu estou com você; Eu o fortaleço e o ajudo.', reflection:'Você não precisa enfrentar o dia acreditando apenas na própria força. Deus permanece presente também nas tarefas comuns e difíceis.', prayer:'Deus, lembra-me da Tua presença. Fortalece-me nos momentos de cansaço e ajuda-me a não desistir do que precisa ser feito.' },
+    { ref:'Colossenses 3:23', verse:'Tudo o que fizerem, façam de coração, como para o Senhor.', reflection:'Até uma tarefa pequena pode ser feita com propósito. O valor do seu trabalho não depende apenas de aplausos ou resultados imediatos.', prayer:'Senhor, ensina-me a trabalhar com sinceridade e excelência, mesmo nas tarefas que ninguém vê.' },
+    { ref:'Mateus 6:34', verse:'Não se preocupem com o amanhã; cada dia tem seus próprios cuidados.', reflection:'Planejar o amanhã é útil, mas tentar resolver toda a vida agora paralisa. Cuide do que pertence a este dia.', prayer:'Jesus, ajuda-me a permanecer no presente. Dá-me sabedoria para fazer hoje o que está ao meu alcance.' },
+    { ref:'Lamentações 3:22-23', verse:'As misericórdias do Senhor se renovam a cada manhã; grande é a Sua fidelidade.', reflection:'Um dia difícil não encerra sua história. A manhã oferece recomeço, correção e continuidade.', prayer:'Senhor, obrigado porque Tua misericórdia se renova. Ajuda-me a recomeçar sem culpa e a caminhar com constância.' }
+  ];
+
+  const uid = (prefix='id') => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,8)}`;
+  const pad = n => String(n).padStart(2,'0');
+  const localDate = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
+  const parseLocalDate = value => {
+    const [y,m,d] = String(value).split('-').map(Number);
+    return new Date(y,m-1,d);
+  };
+  const addDays = (date, amount) => { const d = new Date(date); d.setDate(d.getDate()+amount); return d; };
+  const formatDate = value => {
+    const d = typeof value === 'string' ? parseLocalDate(value) : value;
+    return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`;
+  };
+  const formatMoney = value => Number(value || 0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+  const escapeHTML = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+  const minutesOf = time => { if (!time) return 9999; const [h,m] = time.split(':').map(Number); return h*60+m; };
+  const nowMinutes = () => { const n = new Date(); return n.getHours()*60+n.getMinutes(); };
+  const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
+  const sum = (arr, getter=x=>x) => arr.reduce((a,x)=>a+Number(getter(x)||0),0);
+  const todayKey = () => localDate();
+  const getWeekStart = (date = new Date()) => { const d = new Date(date); const day = d.getDay(); d.setDate(d.getDate() - (day === 0 ? 6 : day - 1)); d.setHours(0,0,0,0); return d; };
+
+  function createDefaultData() {
+    const today = todayKey();
+    const tomorrow = localDate(addDays(new Date(),1));
+    return {
+      version: 1,
+      profile: {
+        configured: false,
+        name: 'Luan',
+        pinHash: '',
+        theme: 'auto',
+        calorieTarget: 3000,
+        waterTarget: 2000,
+        cupSize: 250,
+        weight: 60,
+        weightGoal: 70,
+        sleepNormal: '22:15',
+        sleepClass: '22:45',
+        wakeTime: '06:00',
+        notifications: true,
+        sound: true,
+        vibration: true,
+        lastActive: Date.now()
+      },
+      gamification: { xp:0, level:1, stamps:0, achievements:[], daily:{} },
+      settings: { activeEnergy:'media', agendaMode:'dia', agendaDate:today, financeAccount:'pessoal', moreView:'menu' },
+      tasks: [
+        { id:uid('task'), title:'Levantar o capital necessário para o primeiro lote', description:'Definir quanto falta e quais formas reais existem para levantar o valor.', category:'quadroja', projectId:'quadroja', date:tomorrow, time:'18:30', deadline:tomorrow, importance:4, urgency:2, energy:'media', duration:25, status:'planejada', reschedules:0, pauses:0, nextAction:'Anotar todos os custos conhecidos do primeiro lote.', createdAt:Date.now(), moneyRequired:0, completedAt:null },
+        { id:uid('task'), title:'Revisar pendências prioritárias da Trendwear', description:'Escolher no máximo três pendências que realmente precisam avançar.', category:'trendwear', projectId:'trendwear', date:today, time:'07:10', deadline:today, importance:5, urgency:4, energy:'media', duration:15, status:'planejada', reschedules:0, pauses:0, nextAction:'Abrir as conversas e pedidos ainda sem resposta.', createdAt:Date.now(), moneyRequired:0, completedAt:null },
+        { id:uid('task'), title:'Separar roupas e itens para amanhã', description:'Preparar tudo antes de dormir para não perder tempo pela manhã.', category:'organizacao', projectId:null, date:today, time:'21:45', deadline:today, importance:4, urgency:3, energy:'baixa', duration:10, status:'planejada', reschedules:0, pauses:0, nextAction:'Escolher a roupa e colocar em um lugar visível.', createdAt:Date.now(), moneyRequired:0, completedAt:null }
+      ],
+      routineDone: {},
+      meals: [],
+      water: [],
+      weights: [],
+      workouts: [],
+      inventory: [
+        { id:uid('food'), name:'Bolo', quantity:4, unit:'fatias', portions:4, calories:300, protein:4, location:'Casa', expires:'', low:false, cost:0, createdAt:Date.now() }
+      ],
+      shopping: [
+        { id:uid('shop'), name:'Ovos', qty:'1 dúzia', priority:'essencial', estimated:0, bought:false },
+        { id:uid('shop'), name:'Pão', qty:'1 pacote', priority:'essencial', estimated:0, bought:false },
+        { id:uid('shop'), name:'Leite', qty:'2 litros', priority:'importante', estimated:0, bought:false },
+        { id:uid('shop'), name:'Banana', qty:'1 penca', priority:'importante', estimated:0, bought:false },
+        { id:uid('shop'), name:'Aveia', qty:'1 pacote', priority:'opcional', estimated:0, bought:false }
+      ],
+      accounts: [
+        { id:'pessoal', name:'Pessoal', type:'pessoal', balance:0, updatedAt:Date.now() },
+        { id:'trendwear', name:'Trendwear CNPJ', type:'empresa', balance:0, updatedAt:Date.now() },
+        { id:'quadroja', name:'Quadro Já', type:'projeto', balance:0, updatedAt:Date.now() }
+      ],
+      bills: [],
+      transactions: [],
+      dailyReviews: [],
+      weeklyReviews: [],
+      gratitude: [],
+      prayerRequests: [],
+      projects: [
+        {
+          id:'trendwear', name:'Trendwear', description:'Operação presencial, clientes, produção, campanhas e entregas.', color:'#355c7d',
+          milestones:[
+            {id:uid('ms'), title:'Revisar clientes aguardando resposta', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Organizar campanhas ativas do Facebook', done:false, free:false, cost:0},
+            {id:uid('ms'), title:'Mapear pedidos em produção e entregas', done:false, free:true, cost:0}
+          ]
+        },
+        {
+          id:'quadroja', name:'Quadro Já', description:'Linha do tempo para levantar capital e lançar o e-commerce.', color:'#b3261e',
+          milestones:[
+            {id:uid('ms'), title:'Levantar custos atualizados', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Definir capital inicial necessário', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Identificar tarefas gratuitas', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Criar conta no gateway', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Finalizar novas artes dos quadros', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Definir o primeiro lote', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Criar estrutura dos produtos', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Criar descrições e SEO', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Cadastrar produtos na loja', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Criar mockups e fotografias', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Configurar pagamentos e frete', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Criar publicações para lançamento', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Definir embalagens', done:false, free:false, cost:0},
+            {id:uid('ms'), title:'Levantar dinheiro para o primeiro lote', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Produzir o primeiro lote', done:false, free:false, cost:0},
+            {id:uid('ms'), title:'Revisar e lançar a loja', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Planejar coleção de canecas', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Levantar custo da prensa de caneca', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Levantar dinheiro para a prensa', done:false, free:true, cost:0},
+            {id:uid('ms'), title:'Comprar prensa e testar canecas', done:false, free:false, cost:0}
+          ]
+        }
+      ],
+      notificationLog: {},
+      audit: []
+    };
+  }
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createDefaultData();
+      const parsed = JSON.parse(raw);
+      return { ...createDefaultData(), ...parsed, profile:{...createDefaultData().profile,...parsed.profile}, settings:{...createDefaultData().settings,...parsed.settings} };
+    } catch (error) {
+      console.error(error);
+      return createDefaultData();
+    }
+  }
+
+  let data = loadData();
+  let route = new URLSearchParams(location.search).get('view') || 'today';
+  let modalState = null;
+  let pinBuffer = '';
+  let onboardingStep = 1;
+  let lastRender = 0;
+
+  function saveData() {
+    data.profile.lastActive = Date.now();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }
+
+  async function hashText(text) {
+    const bytes = new TextEncoder().encode(text);
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('');
+  }
+
+  function applyTheme() {
+    let theme = data.profile.theme || 'auto';
+    if (theme === 'auto') theme = new Date().getHours() >= 19 || new Date().getHours() < 6 ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'dark' ? '#171513' : '#b3261e';
+  }
+
+  function navigate(view) {
+    route = view;
+    data.settings.moreView = view === 'more' ? 'menu' : data.settings.moreView;
+    history.replaceState({},'',`${location.pathname}?view=${encodeURIComponent(view)}`);
+    window.scrollTo({top:0,behavior:'smooth'});
+    render();
+  }
+
+  function categoryChip(category) {
+    const meta = CATEGORY_META[category] || CATEGORY_META.outros;
+    return `<span class="chip"><span>${meta.icon}</span>${meta.label}</span>`;
+  }
+
+  function importanceLabel(n) {
+    if (n >= 5) return 'Crítica';
+    if (n >= 4) return 'Alta';
+    if (n >= 3) return 'Normal';
+    return 'Flexível';
+  }
+
+  function statusLabel(status) {
+    return ({planejada:'Planejada',atual:'Atual','em-andamento':'Em andamento',pausada:'Pausada',reagendada:'Reagendada',engavetada:'Engavetada',bloqueada:'Bloqueada',concluida:'Concluída',cancelada:'Cancelada'}[status] || status);
+  }
+
+  function routineItemsFor(dateString) {
+    const date = parseLocalDate(dateString);
+    const day = date.getDay();
+    const common = [
+      { id:`routine_wake_${dateString}`, title:'Levantar e iniciar a manhã', time:'06:00', end:'06:05', category:'sono', fixed:true, nextAction:'Levante, vá até o outro quarto e comece a sequência da manhã.' },
+      { id:`routine_watermorning_${dateString}`, title:'Beber o primeiro copo de água', time:'06:06', end:'06:10', category:'agua', fixed:true, nextAction:'Beba um copo de 250 ml.' },
+      { id:`routine_devotional_${dateString}`, title:'Devocional da manhã', time:'06:10', end:'06:20', category:'igreja', fixed:true, nextAction:'Leia o versículo e registre um motivo de gratidão.' },
+      { id:`routine_lightmeal_${dateString}`, title:'Comer algo leve antes de sair', time:'06:20', end:'06:28', category:'alimentacao', fixed:true, nextAction:'Veja o que está disponível e registre a refeição.' },
+      { id:`routine_ready_${dateString}`, title:'Banho e preparação', time:'06:28', end:'06:48', category:'organizacao', fixed:true, nextAction:'Use a roupa e os itens separados na noite anterior.' },
+      { id:`routine_leave_${dateString}`, title:'Sair para a Trendwear', time:'06:50', end:'07:00', category:'trendwear', fixed:true, nextAction:'Confira carteira, chave, celular e o que precisa levar.' }
+    ];
+    if (day >= 1 && day <= 5) {
+      common.push(
+        { id:`routine_work_${dateString}`, title:'Trendwear', time:'07:00', end: day===5?'16:00':'17:00', category:'trendwear', fixed:true, nextAction:'Comece revisando clientes e prazos reais do dia.' },
+        { id:`routine_breakfast_${dateString}`, title:'Café da manhã na Trendwear', time:'09:00', end:'09:15', category:'alimentacao', fixed:true, nextAction:'Registre o que comeu e tente reforçar além de pão com café.' },
+        { id:`routine_lunch_${dateString}`, title:'Almoço', time:'12:15', end:'13:15', category:'alimentacao', fixed:true, nextAction:'Registre o prato como leve, normal ou reforçado.' },
+        { id:`routine_snack_${dateString}`, title:'Lanche da tarde', time:'15:30', end:'15:45', category:'alimentacao', fixed:true, nextAction:'Escolha um lanche disponível e registre.' }
+      );
+      if (day===5) common.push({ id:`routine_shop_${dateString}`, title:'Revisar compras da semana', time:'16:30', end:'16:45', category:'compras', fixed:true, nextAction:'Confira primeiro o saldo pessoal e os itens essenciais.' });
+      common.push({ id:`routine_eveningmeal_${dateString}`, title:'Refeição ao chegar em casa', time:'18:00', end:'18:20', category:'alimentacao', fixed:true, nextAction:'Veja quanto falta para a meta de calorias.' });
+    }
+    if (day===1 || day===3 || day===5) {
+      common.push({ id:`routine_gym_${dateString}`, title:'Academia', time:day===5?'17:15':'18:20', end:day===5?'18:00':'19:05', category:'academia', fixed:true, nextAction:'Prepare água e inicie um treino de aproximadamente 45 minutos.' });
+    }
+    if (day===1 || day===3) {
+      common.push({ id:`routine_japanese_${dateString}`, title:'Aula de japonês', time:'21:00', end:'22:00', category:'japones', fixed:true, nextAction:'Separe o material alguns minutos antes.' });
+    }
+    if (day===2) common.push({ id:`routine_church_${dateString}`, title:'Igreja', time:'19:30', end:'21:30', category:'igreja', fixed:true, nextAction:'Comece a se preparar com antecedência.' });
+    if (day===0) common.push({ id:`routine_church_${dateString}`, title:'Igreja', time:'19:00', end:'21:00', category:'igreja', fixed:true, nextAction:'Comece a se preparar com antecedência.' });
+    if (day===6) common.push({ id:`routine_clean_${dateString}`, title:'Organização e limpeza da casa', time:'09:00', end:'10:30', category:'organizacao', fixed:true, nextAction:'Comece pelo ambiente mais visível.' });
+    common.push({ id:`routine_dinner_${dateString}`, title:'Última refeição planejada', time:'20:30', end:'20:50', category:'alimentacao', fixed:true, nextAction:'Confira as calorias restantes e escolha uma opção possível.' });
+    const sleepTime = (day===1 || day===3) ? '22:45' : '22:15';
+    const prep = minutesOf(sleepTime)-30;
+    common.push({ id:`routine_prepare_${dateString}`, title:'Preparar o dia seguinte', time:`${pad(Math.floor(prep/60))}:${pad(prep%60)}`, end:sleepTime, category:'organizacao', fixed:true, nextAction:'Separe roupa, itens, alimentação e confira a agenda.' });
+    common.push({ id:`routine_sleep_${dateString}`, title:'Dormir', time:sleepTime, end:'23:59', category:'sono', fixed:true, nextAction:'Coloque o celular para carregar e encerre o dia.' });
+    return common.sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+  }
+
+  function isRoutineDone(id,date=todayKey()) { return Boolean(data.routineDone[date]?.[id]); }
+  function setRoutineDone(id,date=todayKey(),done=true) {
+    if (!data.routineDone[date]) data.routineDone[date] = {};
+    data.routineDone[date][id] = done;
+    saveData();
+  }
+
+  function tasksForDate(date) {
+    return data.tasks.filter(t => t.date === date && !['cancelada'].includes(t.status)).sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+  }
+
+  function dayItems(date) {
+    const routines = routineItemsFor(date).map(r => ({...r, type:'routine', done:isRoutineDone(r.id,date), importance: r.category==='sono'||r.category==='alimentacao'?5:4, duration: Math.max(5,minutesOf(r.end)-minutesOf(r.time)), status:isRoutineDone(r.id,date)?'concluida':'planejada'}));
+    const tasks = tasksForDate(date).map(t => ({...t,type:'task',done:t.status==='concluida'}));
+    return [...routines,...tasks].sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+  }
+
+  function currentAndNext() {
+    const date = todayKey();
+    const items = dayItems(date).filter(i=>!i.done && !['cancelada'].includes(i.status));
+    const now = nowMinutes();
+    let current = items.find(i => minutesOf(i.time) <= now && minutesOf(i.end || i.time)+20 >= now);
+    if (!current) current = items.find(i => minutesOf(i.time) >= now) || items[0];
+    const idx = items.findIndex(i=>i.id===current?.id);
+    return { current, next: idx>=0 ? items.slice(idx+1,idx+4) : items.slice(0,3) };
+  }
+
+  function dailyWater(date=todayKey()) { return sum(data.water.filter(w=>w.date===date), w=>w.amount); }
+  function dailyCalories(date=todayKey()) { return sum(data.meals.filter(m=>m.date===date), m=>m.calories); }
+  function completedToday(date=todayKey()) {
+    const taskCount = data.tasks.filter(t=>t.status==='concluida' && t.completedAt && localDate(new Date(t.completedAt))===date).length;
+    const routineCount = Object.values(data.routineDone[date]||{}).filter(Boolean).length;
+    return taskCount + routineCount;
+  }
+
+  function renderShell(content, active=route) {
+    const nav = [
+      ['today','⌂','Hoje'],['agenda','▦','Agenda'],['add','＋','Adicionar'],['projects','◇','Projetos'],['more','☰','Mais']
+    ];
+    return `
+      <div class="app-shell">
+        <aside class="desktop-sidebar">
+          <div class="desktop-brand"><span>R</span><span>ROTINA</span></div>
+          <nav class="desktop-nav">
+            ${nav.map(([v,i,l])=>`<button data-nav="${v}" class="${active===v?'active':''}">${i}&nbsp;&nbsp; ${l}</button>`).join('')}
+          </nav>
+          <div class="desktop-foot">Cérebro auxiliar pessoal<br>Dados salvos neste aparelho.</div>
+        </aside>
+        <main class="main-content">${content}</main>
+        <nav class="bottom-nav" aria-label="Navegação principal">
+          ${nav.map(([v,i,l])=>`<button data-nav="${v}" class="nav-btn ${active===v?'active':''} ${v==='add'?'add-main':''}"><span class="nav-icon">${i}</span><span>${l}</span></button>`).join('')}
+        </nav>
+      </div>`;
+  }
+
+  function renderOnboarding() {
+    const steps = 3;
+    let body = '';
+    if (onboardingStep === 1) {
+      body = `
+        <div class="logo-mark">R</div>
+        <div class="eyebrow">Seu cérebro auxiliar</div>
+        <h1>Vamos deixar seu dia mais claro.</h1>
+        <p>O aplicativo já vem com sua rotina, Trendwear, Quadro Já, refeições, água, academia, igreja e japonês. Você poderá mudar tudo depois.</p>
+        <div class="notice">A primeira versão salva os dados no próprio aparelho e funciona offline. Use a exportação de backup regularmente.</div>
+        <button class="btn primary full" data-onboard-next style="margin-top:18px">Começar configuração</button>`;
+    } else if (onboardingStep === 2) {
+      body = `
+        <div class="eyebrow">Proteção local</div>
+        <h1>Crie seu PIN</h1>
+        <p>Escolha quatro ou seis números. Este PIN protege o acesso neste aparelho.</p>
+        <form id="onboard-pin" class="form-grid">
+          <div class="field"><label>Seu nome</label><input name="name" value="${escapeHTML(data.profile.name)}" required></div>
+          <div class="field"><label>Novo PIN</label><input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}|[0-9]{6}" maxlength="6" placeholder="4 ou 6 números" required></div>
+          <div class="field"><label>Confirmar PIN</label><input name="confirm" type="password" inputmode="numeric" maxlength="6" required></div>
+          <button class="btn primary full" type="submit">Salvar PIN</button>
+        </form>`;
+    } else {
+      body = `
+        <div class="logo-mark">✓</div>
+        <div class="eyebrow">Tudo preparado</div>
+        <h1>Seu dia já está montado.</h1>
+        <p>Comece pela tela Hoje. Registre água e refeições, conclua uma tarefa de cada vez e ajuste o que não funcionar.</p>
+        <div class="card-flat"><strong>Importante:</strong><p style="margin:6px 0 0;color:var(--muted)">O despertador com QR Code ficou desativado por enquanto, como solicitado.</p></div>
+        <button class="btn primary full" data-onboard-finish style="margin-top:18px">Abrir meu dia</button>`;
+    }
+    document.getElementById('app').innerHTML = `<div class="onboarding"><div class="card onboard-card"><div class="onboard-progress">${Array.from({length:steps},(_,i)=>`<span class="${i<onboardingStep?'done':''}"></span>`).join('')}</div>${body}</div></div>`;
+  }
+
+  function renderLock() {
+    document.getElementById('app').innerHTML = `
+      <div class="lock-screen"><div class="card lock-card">
+        <div class="logo-mark">R</div>
+        <div class="eyebrow">ROTINA</div>
+        <h1>Olá, ${escapeHTML(data.profile.name)}.</h1>
+        <p style="color:var(--muted)">Digite seu PIN para continuar.</p>
+        <div class="pin-dots">${Array.from({length:data.profile.pinHashLength||4},(_,i)=>`<span class="pin-dot ${i<pinBuffer.length?'filled':''}"></span>`).join('')}</div>
+        <div class="pin-pad">
+          ${[1,2,3,4,5,6,7,8,9].map(n=>`<button class="pin-key" data-pin="${n}">${n}</button>`).join('')}
+          <button class="pin-key" data-pin-clear>⌫</button><button class="pin-key" data-pin="0">0</button><button class="pin-key" data-pin-submit>✓</button>
+        </div>
+        <button class="btn ghost compact" data-reset-pin style="margin-top:18px">Esqueci o PIN</button>
+      </div></div>`;
+  }
+
+  function renderToday() {
+    const now = new Date();
+    const {current,next} = currentAndNext();
+    const water = dailyWater();
+    const calories = dailyCalories();
+    const waterPct = clamp((water/data.profile.waterTarget)*100,0,100);
+    const calPct = clamp((calories/data.profile.calorieTarget)*100,0,100);
+    const devo = DEVOTIONALS[(Math.floor(parseLocalDate(todayKey()).getTime()/86400000)) % DEVOTIONALS.length];
+    const done = completedToday();
+    const currentMeta = current ? CATEGORY_META[current.category] || CATEGORY_META.outros : CATEGORY_META.outros;
+    const currentCard = current ? `
+      <div class="card hero-task" style="border-top-color:${currentMeta.color}">
+        <div class="task-meta">
+          ${categoryChip(current.category)}
+          <span class="chip ${current.importance>=5?'danger':current.importance>=4?'warn':''}">Importância ${current.importance || 3}/5</span>
+          ${current.reschedules?`<span class="chip danger">↻ ${current.reschedules} reagendamento(s)</span>`:''}
+        </div>
+        <h2 class="task-title">${escapeHTML(current.title)}</h2>
+        <p class="task-reason">${current.type==='routine'?'Esta atividade faz parte da estrutura que protege seu dia.':escapeHTML(current.description || 'Esta é a atividade mais adequada para o momento atual.')}</p>
+        <div class="next-action"><strong>Faça primeiro</strong>${escapeHTML(current.nextAction || 'Abra a tarefa e execute o menor passo possível.')}</div>
+        <div class="chip-row"><span class="chip">🕒 ${current.time || 'Flexível'}</span><span class="chip">⏱ ${current.duration || 15} min</span>${current.deadline?`<span class="chip">Prazo ${formatDate(current.deadline)}</span>`:''}</div>
+        <div class="action-grid">
+          <button class="btn primary" data-action="start-item" data-id="${current.id}" data-type="${current.type}">▶ Começar</button>
+          <button class="btn good" data-action="complete-item" data-id="${current.id}" data-type="${current.type}">✓ Concluir</button>
+          <button class="btn" data-action="pause-item" data-id="${current.id}" data-type="${current.type}">Ⅱ Pausar</button>
+          <button class="btn soft" data-action="help-item" data-id="${current.id}" data-type="${current.type}">Preciso de ajuda</button>
+        </div>
+      </div>` : `<div class="card"><div class="empty"><span class="emoji">🌿</span><strong>Nenhuma tarefa urgente agora.</strong><p>Escolha seu nível de energia para receber uma sugestão possível.</p></div></div>`;
+
+    const rightColumn = `
+      <div class="card devotional-card">
+        <div class="eyebrow">Devocional de hoje</div>
+        <div class="ref">${devo.ref}</div>
+        <p class="quote">“${escapeHTML(devo.verse)}”</p>
+        <button class="btn soft full" data-nav="devotional">Abrir devocional de 10 minutos</button>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-top:0"><h2>Como está sua energia?</h2></div>
+        <div class="energy-row">
+          ${[['baixa','Baixa'],['media','Média'],['alta','Alta']].map(([v,l])=>`<button class="energy-btn ${data.settings.activeEnergy===v?'active':''}" data-energy="${v}">${v==='baixa'?'🪫':v==='media'?'🔋':'⚡'} ${l}</button>`).join('')}
+        </div>
+        <button class="btn ghost full" data-action="energy-suggestion" style="margin-top:8px">Sugerir uma ação possível</button>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-top:0"><h2>Captura rápida</h2></div>
+        <form class="capture" id="quick-capture"><input name="text" autocomplete="off" placeholder="Ex.: orçamento do João amanhã 10h"><button aria-label="Adicionar">＋</button></form>
+        <p class="metric-sub">Digite como se estivesse mandando uma mensagem.</p>
+      </div>`;
+
+    const page = `
+      <section class="page">
+        <header class="page-header">
+          <div><div class="eyebrow">${DAY_NAMES[now.getDay()]}, ${now.getDate()} de ${MONTH_NAMES[now.getMonth()]}</div><h1>Boa ${now.getHours()<12?'manhã':now.getHours()<18?'tarde':'noite'}, ${escapeHTML(data.profile.name)}.</h1><p>${done} atividade${done===1?'':'s'} concluída${done===1?'':'s'} hoje. Foque apenas no próximo passo.</p></div>
+          <button class="icon-btn" data-nav="settings" aria-label="Configurações">⚙</button>
+        </header>
+        <div class="dashboard-columns">
+          <div>
+            ${currentCard}
+            <div class="dashboard-grid">
+              <div class="metric-card">
+                <h3>💧 Água</h3><div class="metric-number">${(water/1000).toFixed(water%1000?2:1)} L</div><div class="metric-sub">Meta: ${(data.profile.waterTarget/1000).toFixed(1)} L</div>
+                <div class="progress blue"><span style="width:${waterPct}%"></span></div>
+                <button class="quick-plus" data-action="add-water">+ 1 copo, ${data.profile.cupSize} ml</button>
+              </div>
+              <div class="metric-card">
+                <h3>🍽️ Calorias</h3><div class="metric-number">${calories.toLocaleString('pt-BR')}</div><div class="metric-sub">Faltam ${Math.max(0,data.profile.calorieTarget-calories).toLocaleString('pt-BR')} kcal</div>
+                <div class="progress"><span style="width:${calPct}%"></span></div>
+                <button class="quick-plus" data-action="quick-meal">+ Registrar refeição</button>
+              </div>
+            </div>
+            <div class="section-title"><h2>Próximas atividades</h2><button data-nav="agenda">Ver agenda</button></div>
+            <div class="next-list">
+              ${next.length ? next.map(item=>`<div class="task-row" data-open-item="${item.id}" data-type="${item.type}"><div class="time">${item.time}</div><div><h3>${escapeHTML(item.title)}</h3><p>${CATEGORY_META[item.category]?.label || 'Outros'} · ${item.duration||15} min</p></div><span class="status-dot" style="background:${CATEGORY_META[item.category]?.color || '#777'}"></span></div>`).join('') : `<div class="empty"><span class="emoji">✓</span>Não há outras atividades planejadas.</div>`}
+            </div>
+          </div>
+          <aside>${rightColumn}</aside>
+        </div>
+      </section>`;
+    return renderShell(page,'today');
+  }
+
+  function renderAgenda() {
+    const mode = data.settings.agendaMode || 'dia';
+    const selected = data.settings.agendaDate || todayKey();
+    const selectedDate = parseLocalDate(selected);
+    let body = '';
+    if (mode === 'dia') {
+      const items = dayItems(selected);
+      body = `<div class="timeline">${items.map(i=>`<div class="timeline-item"><div class="timeline-time">${i.time}</div><div class="timeline-event ${i.type==='routine'?'fixed':'task'} ${i.category==='alimentacao'?'meal':''} ${i.done?'done':''}" data-open-item="${i.id}" data-type="${i.type}"><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label || 'Outros'}${i.end?` · até ${i.end}`:''}</p></div></div>`).join('')}</div>`;
+    } else if (mode === 'semana') {
+      const start = getWeekStart(selectedDate);
+      const days = Array.from({length:7},(_,i)=>addDays(start,i));
+      body = `<div class="week-grid">${days.map(d=>{const key=localDate(d); const count=dayItems(key).filter(x=>!x.done).length; return `<button class="day-cell ${key===selected?'active':''}" data-agenda-date="${key}"><strong>${['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'][(d.getDay()+6)%7]}</strong><span>${pad(d.getDate())}/${pad(d.getMonth()+1)}</span><div class="count">${count}</div></button>`}).join('')}</div><div class="section-title"><h2>${DAY_NAMES[selectedDate.getDay()]}</h2></div>${dayItems(selected).slice(0,8).map(i=>`<div class="task-row" data-open-item="${i.id}" data-type="${i.type}"><div class="time">${i.time}</div><div><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label||''}</p></div><span>${i.done?'✓':'›'}</span></div>`).join('')}`;
+    } else {
+      const year=selectedDate.getFullYear(), month=selectedDate.getMonth();
+      const first=new Date(year,month,1), last=new Date(year,month+1,0);
+      const cells=[]; for(let i=0;i<(first.getDay()+6)%7;i++) cells.push(null); for(let d=1;d<=last.getDate();d++) cells.push(new Date(year,month,d));
+      body = `<div class="week-grid">${['S','T','Q','Q','S','S','D'].map(x=>`<div style="text-align:center;font-weight:850;color:var(--muted);font-size:.74rem">${x}</div>`).join('')}${cells.map(d=>d?`<button class="day-cell ${localDate(d)===selected?'active':''}" data-agenda-date="${localDate(d)}"><strong>${d.getDate()}</strong><div class="count">${tasksForDate(localDate(d)).length}</div></button>`:`<div></div>`).join('')}</div>`;
+    }
+    const page = `<section class="page"><header class="page-header"><div><div class="eyebrow">Planejamento interno</div><h1>Agenda</h1><p>${MONTH_NAMES[selectedDate.getMonth()]} de ${selectedDate.getFullYear()}</p></div><button class="icon-btn" data-nav="add">＋</button></header>
+      <div class="tabs">${[['dia','Dia'],['semana','Semana'],['mes','Mês']].map(([v,l])=>`<button class="tab ${mode===v?'active':''}" data-agenda-mode="${v}">${l}</button>`).join('')}</div>
+      <div class="card-flat" style="display:flex;align-items:center;gap:8px;margin-bottom:14px"><button class="small-icon-btn" data-shift-date="-1">‹</button><input id="agenda-date" type="date" value="${selected}" style="flex:1;min-height:42px;border:0;background:transparent;color:var(--ink);font-weight:850"><button class="small-icon-btn" data-shift-date="1">›</button></div>
+      ${body}</section>`;
+    return renderShell(page,'agenda');
+  }
+
+  function renderAdd() {
+    const tomorrow = localDate(addDays(new Date(),1));
+    const page = `<section class="page"><header class="page-header"><div><div class="eyebrow">Captura sem complicação</div><h1>Adicionar tarefa</h1><p>Preencha somente o que souber. Você poderá ajustar depois.</p></div></header>
+      <div class="card">
+        <form id="task-form" class="form-grid">
+          <div class="field"><label>O que precisa ser feito?</label><input name="title" placeholder="Ex.: enviar orçamento do João" required autofocus></div>
+          <div class="field"><label>Primeiro passo concreto</label><input name="nextAction" placeholder="Ex.: abrir a conversa e conferir as medidas"></div>
+          <div class="form-grid two">
+            <div class="field"><label>Área</label><select name="category">${Object.entries(CATEGORY_META).map(([v,m])=>`<option value="${v}">${m.icon} ${m.label}</option>`).join('')}</select></div>
+            <div class="field"><label>Projeto</label><select name="projectId"><option value="">Sem projeto</option>${data.projects.map(p=>`<option value="${p.id}">${escapeHTML(p.name)}</option>`).join('')}</select></div>
+          </div>
+          <div class="form-grid two">
+            <div class="field"><label>Data</label><input type="date" name="date" value="${tomorrow}" required></div>
+            <div class="field"><label>Horário</label><input type="time" name="time" value="18:30"></div>
+          </div>
+          <div class="form-grid two">
+            <div class="field"><label>Importância</label><select name="importance">${[1,2,3,4,5].map(n=>`<option value="${n}" ${n===3?'selected':''}>${n} · ${importanceLabel(n)}</option>`).join('')}</select></div>
+            <div class="field"><label>Energia necessária</label><select name="energy"><option value="baixa">Baixa</option><option value="media" selected>Média</option><option value="alta">Alta</option></select></div>
+          </div>
+          <div class="form-grid two">
+            <div class="field"><label>Duração estimada</label><select name="duration"><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="25" selected>25 minutos</option><option value="45">45 minutos</option><option value="60">1 hora</option><option value="90">1h30</option></select></div>
+            <div class="field"><label>Prazo limite</label><input type="date" name="deadline" value="${tomorrow}"></div>
+          </div>
+          <div class="field"><label>Descrição ou contexto</label><textarea name="description" placeholder="Detalhes que ajudam você a retomar depois"></textarea></div>
+          <div class="checkbox-line"><input type="checkbox" id="money-dep" name="moneyDependent"><label for="money-dep">Esta tarefa depende de dinheiro</label></div>
+          <div class="field"><label>Valor necessário, se houver</label><input type="number" name="moneyRequired" min="0" step="0.01" value="0"></div>
+          <button class="btn primary full" type="submit">Salvar tarefa</button>
+        </form>
+      </div>
+      <div class="section-title"><h2>Outros registros rápidos</h2></div>
+      <div class="more-grid">
+        <button class="more-tile" data-action="quick-meal"><span class="tile-icon">🍽️</span><h3>Refeição</h3><p>Calorias e descrição.</p></button>
+        <button class="more-tile" data-action="add-water"><span class="tile-icon">💧</span><h3>Água</h3><p>Adiciona ${data.profile.cupSize} ml.</p></button>
+        <button class="more-tile" data-action="add-bill"><span class="tile-icon">🧾</span><h3>Conta</h3><p>Valor e vencimento.</p></button>
+        <button class="more-tile" data-action="add-food"><span class="tile-icon">🥫</span><h3>Alimento</h3><p>Atualizar estoque.</p></button>
+      </div></section>`;
+    return renderShell(page,'add');
+  }
+
+  function projectProgress(project) {
+    const total=project.milestones.length; const done=project.milestones.filter(m=>m.done).length; return {total,done,pct:total?Math.round(done/total*100):0};
+  }
+
+  function renderProjects() {
+    const cards = data.projects.map(project=>{
+      const progress=projectProgress(project);
+      const visible=project.milestones.slice(0,8);
+      return `<div class="card project-card" style="border-top:5px solid ${project.color}"><div class="project-head"><div><h2>${escapeHTML(project.name)}</h2><p>${escapeHTML(project.description)}</p></div><span class="chip">${progress.pct}%</span></div><div class="progress"><span style="width:${progress.pct}%;background:${project.color}"></span></div><div class="milestone-list">${visible.map(m=>`<div class="milestone"><button class="check-btn ${m.done?'done':''}" data-milestone="${m.id}" data-project="${project.id}">${m.done?'✓':''}</button><div><h4>${escapeHTML(m.title)}</h4><p>${m.free?'Pode avançar sem dinheiro':`Depende de capital${m.cost?` · ${formatMoney(m.cost)}`:''}`}</p></div><button class="small-icon-btn" data-action="milestone-task" data-project="${project.id}" data-milestone="${m.id}">＋</button></div>`).join('')}</div>${project.milestones.length>8?`<button class="btn ghost full" data-action="show-project" data-project="${project.id}" style="margin-top:12px">Ver todas as ${project.milestones.length} etapas</button>`:''}</div>`;
+    }).join('');
+    const page = `<section class="page"><header class="page-header"><div><div class="eyebrow">Trabalho e construção</div><h1>Projetos</h1><p>Veja o que pode avançar agora, inclusive sem dinheiro.</p></div><button class="icon-btn" data-action="new-project">＋</button></header>${cards}</section>`;
+    return renderShell(page,'projects');
+  }
+
+  function renderMoreMenu() {
+    const paused=data.tasks.filter(t=>t.status==='pausada').length;
+    const shelved=data.tasks.filter(t=>t.status==='engavetada'||t.reschedules>=2).length;
+    const tiles = [
+      ['food','🍽️','Alimentação',`${dailyCalories()} de ${data.profile.calorieTarget} kcal`],
+      ['inventory','🥫','Estoque',`${data.inventory.length} alimento(s)`],
+      ['shopping','🛒','Compras',`${data.shopping.filter(x=>!x.bought).length} item(ns) pendentes`],
+      ['finance','💰','Finanças',`${data.bills.filter(b=>!b.paid).length} conta(s) pendentes`],
+      ['workout','🏋️','Academia','Segunda, quarta e sexta'],
+      ['weight','⚖️','Peso','Controle semanal'],
+      ['devotional','🙏','Devocional','Versículo, reflexão e oração'],
+      ['reviews','📖','Revisões','Fechamento diário e semanal'],
+      ['task-status','⏸️','Tarefas especiais',`${paused} pausada(s), ${shelved} engavetada(s)`],
+      ['settings','⚙️','Configurações','Tema, backup, PIN e notificações']
+    ];
+    const page = `<section class="page"><header class="page-header"><div><div class="eyebrow">Tudo em seu lugar</div><h1>Mais</h1><p>Abra apenas o módulo de que precisa.</p></div></header><div class="more-grid">${tiles.map(([v,i,t,p])=>`<button class="more-tile" data-nav="${v}"><span class="tile-icon">${i}</span><h3>${t}</h3><p>${p}</p></button>`).join('')}</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function backHeader(eyebrow,title,subtitle='') {
+    return `<header class="page-header"><div><button class="btn ghost compact" data-nav="more" style="padding-left:0">‹ Voltar</button><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${subtitle?`<p>${subtitle}</p>`:''}</div></header>`;
+  }
+
+  function renderFood() {
+    const calories=dailyCalories(); const remaining=Math.max(0,data.profile.calorieTarget-calories);
+    const meals=data.meals.filter(m=>m.date===todayKey()).sort((a,b)=>a.time.localeCompare(b.time));
+    const suggestions = getFoodSuggestions();
+    const page=`<section class="page">${backHeader('Meta de ganho de peso','Alimentação',`${calories.toLocaleString('pt-BR')} de ${data.profile.calorieTarget.toLocaleString('pt-BR')} kcal`) }
+      <div class="card"><div class="finance-balance">${remaining.toLocaleString('pt-BR')} kcal</div><p style="color:var(--muted);margin-top:0">estimadas para atingir sua meta hoje</p><div class="progress"><span style="width:${clamp(calories/data.profile.calorieTarget*100,0,100)}%"></span></div><button class="btn primary full" data-action="quick-meal">Registrar refeição</button></div>
+      <div class="section-title"><h2>Sugestões com o que existe</h2><button data-nav="inventory">Editar estoque</button></div>
+      ${suggestions.map(s=>`<div class="card-flat" style="margin-bottom:8px"><strong>${escapeHTML(s.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:.82rem">${escapeHTML(s.text)}</p><span class="chip ${s.warning?'warn':'good'}">${s.warning?'Atenção':'Possível agora'}</span></div>`).join('')}
+      <div class="section-title"><h2>Refeições de hoje</h2></div>
+      <div class="list">${meals.length?meals.map(m=>`<div class="list-item"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal estimadas${m.protein?` · ${m.protein} g proteína`:''}</p></div><div class="list-actions"><button class="small-icon-btn" data-delete-meal="${m.id}">×</button></div></div>`).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
+      <div class="notice" style="margin-top:16px">A meta de 3.000 kcal foi definida por você. O aplicativo trabalha com estimativas e não substitui orientação nutricional.</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function getFoodSuggestions() {
+    const names=data.inventory.filter(i=>i.quantity>0).map(i=>i.name.toLowerCase());
+    const result=[];
+    if (names.includes('bolo')) result.push({title:'Bolo disponível',text:'Você pode registrar uma fatia agora, mas bolo sozinho não sustenta a meta de proteína e refeições do dia.',warning:true});
+    if (names.some(n=>n.includes('ovo')) && names.some(n=>n.includes('pão'))) result.push({title:'Pão com ovos',text:'Uma opção rápida para reforçar café da manhã ou lanche.',warning:false});
+    if (names.some(n=>n.includes('banana')) && names.some(n=>n.includes('aveia'))) result.push({title:'Banana com aveia',text:'Lanche simples e fácil de transportar.',warning:false});
+    if (names.some(n=>n.includes('leite')) && names.some(n=>n.includes('banana'))) result.push({title:'Vitamina de banana',text:'Pode ser reforçada com aveia quando disponível.',warning:false});
+    if (!result.length) result.push({title:'Estoque insuficiente',text:'Cadastre o que realmente existe em casa para receber sugestões confiáveis.',warning:true});
+    return result;
+  }
+
+  function renderInventory() {
+    const page=`<section class="page">${backHeader('Use o que já existe','Estoque de alimentos',`${data.inventory.length} item(ns) cadastrado(s)`) }
+      <button class="btn primary full" data-action="add-food" style="margin-bottom:14px">＋ Adicionar alimento</button>
+      <div class="list">${data.inventory.length?data.inventory.map(i=>`<div class="list-item"><div><h3>${escapeHTML(i.name)}</h3><p>${i.quantity} ${escapeHTML(i.unit)} · ${i.calories||0} kcal por porção · ${escapeHTML(i.location||'Local não informado')}</p></div><div class="list-actions"><button class="small-icon-btn" data-edit-food="${i.id}">✎</button><button class="small-icon-btn" data-delete-food="${i.id}">×</button></div></div>`).join(''):`<div class="empty"><span class="emoji">🥫</span>Adicione o que existe em casa para receber receitas possíveis.</div>`}</div>
+      <div class="section-title"><h2>Receitas possíveis</h2></div>${getFoodSuggestions().map(s=>`<div class="card-flat" style="margin-bottom:8px"><strong>${escapeHTML(s.title)}</strong><p style="margin:5px 0;color:var(--muted)">${escapeHTML(s.text)}</p></div>`).join('')}</section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderShopping() {
+    const pending=data.shopping.filter(x=>!x.bought); const total=sum(pending,x=>x.estimated);
+    const page=`<section class="page">${backHeader('Primeiro o essencial','Lista de compras',`${pending.length} item(ns) · estimativa ${formatMoney(total)}`) }
+      <button class="btn primary full" data-action="add-shopping" style="margin-bottom:14px">＋ Adicionar item</button>
+      <div class="tabs">${['essencial','importante','opcional'].map(p=>`<button class="tab active" style="pointer-events:none">${p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div>
+      <div class="list">${data.shopping.map(i=>`<div class="list-item" style="opacity:${i.bought?.55:1}"><div style="display:flex;align-items:center;gap:10px"><button class="check-btn ${i.bought?'done':''}" data-toggle-shopping="${i.id}">${i.bought?'✓':''}</button><div><h3 style="${i.bought?'text-decoration:line-through':''}">${escapeHTML(i.name)}</h3><p>${escapeHTML(i.qty)} · ${i.priority}${i.estimated?` · ${formatMoney(i.estimated)}`:''}</p></div></div><button class="small-icon-btn" data-delete-shopping="${i.id}">×</button></div>`).join('')}</div>
+      <div class="notice" style="margin-top:16px">Antes de comprar, confira o saldo da conta pessoal. O saldo da Trendwear nunca é usado como dinheiro pessoal.</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function activeAccount() { return data.accounts.find(a=>a.id===data.settings.financeAccount) || data.accounts[0]; }
+  function renderFinance() {
+    const account=activeAccount(); const bills=data.bills.filter(b=>b.accountId===account.id).sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+    const upcoming=bills.filter(b=>!b.paid);
+    const page=`<section class="page">${backHeader('Saldos nunca misturados','Finanças','Registro manual e prático')}
+      <div class="account-tabs">${data.accounts.map(a=>`<button class="account-tab ${a.id===account.id?'active':''}" data-account="${a.id}">${escapeHTML(a.name)}</button>`).join('')}</div>
+      <div class="card" style="margin-top:12px"><div class="eyebrow">Saldo informado</div><div class="finance-balance">${formatMoney(account.balance)}</div><p style="color:var(--muted);margin:0">Atualizado ${new Date(account.updatedAt).toLocaleDateString('pt-BR')}</p><button class="btn soft full" data-action="update-balance" style="margin-top:12px">Atualizar saldo</button></div>
+      <div class="kpi-row"><div class="kpi"><strong>${upcoming.length}</strong><span>Contas abertas</span></div><div class="kpi"><strong>${formatMoney(sum(upcoming,b=>b.amount))}</strong><span>Total pendente</span></div><div class="kpi"><strong>${upcoming.filter(b=>b.dueDate<todayKey()).length}</strong><span>Vencidas</span></div></div>
+      <div class="section-title"><h2>Contas a pagar</h2><button data-action="add-bill">Adicionar</button></div>
+      <div class="list">${bills.length?bills.map(b=>`<div class="list-item"><div style="display:flex;gap:10px;align-items:center"><button class="check-btn ${b.paid?'done':''}" data-toggle-bill="${b.id}">${b.paid?'✓':''}</button><div><h3>${escapeHTML(b.name)}</h3><p>${formatMoney(b.amount)} · vence ${formatDate(b.dueDate)}${!b.paid&&b.dueDate<todayKey()?' · VENCIDA':''}</p></div></div><button class="small-icon-btn" data-delete-bill="${b.id}">×</button></div>`).join(''):`<div class="empty"><span class="emoji">🧾</span>Nenhuma conta cadastrada nesta conta.</div>`}</div>
+      <div class="notice" style="margin-top:16px">Pessoal, Trendwear CNPJ e Quadro Já permanecem separados. Aportes pessoais para a Quadro Já devem ser registrados conscientemente.</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderWorkout() {
+    const weekStart=getWeekStart(); const logs=data.workouts.filter(w=>parseLocalDate(w.date)>=weekStart);
+    const days=[1,3,5];
+    const page=`<section class="page">${backHeader('Meta: três vezes por semana','Academia',`${logs.length} treino(s) registrado(s) nesta semana`) }
+      <div class="card"><div class="kpi-row"><div class="kpi"><strong>${logs.length}/3</strong><span>Treinos</span></div><div class="kpi"><strong>${sum(logs,w=>w.duration)}</strong><span>Minutos</span></div><div class="kpi"><strong>${data.profile.weight} kg</strong><span>Peso atual</span></div></div><button class="btn primary full" data-action="log-workout" style="margin-top:14px">Registrar treino</button></div>
+      <div class="section-title"><h2>Dias planejados</h2></div>
+      <div class="list">${days.map(day=>`<div class="list-item"><div><h3>${DAY_NAMES[day]}</h3><p>Aproximadamente 45 minutos${day===1||day===3?' · antes da aula de japonês':''}</p></div><span class="chip good">Planejado</span></div>`).join('')}</div>
+      <div class="section-title"><h2>Histórico</h2></div><div class="list">${data.workouts.length?data.workouts.slice().reverse().map(w=>`<div class="list-item"><div><h3>${formatDate(w.date)} · ${w.duration} min</h3><p>${escapeHTML(w.notes||'Treino concluído')}</p></div><button class="small-icon-btn" data-delete-workout="${w.id}">×</button></div>`).join(''):`<div class="empty"><span class="emoji">🏋️</span>O primeiro treino ainda não foi registrado.</div>`}</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderWeight() {
+    const latest=data.weights.slice().sort((a,b)=>b.date.localeCompare(a.date))[0]; const current=latest?.weight||data.profile.weight;
+    const page=`<section class="page">${backHeader('Acompanhamento sem julgamento','Peso',`Objetivo atual: ganhar peso e massa muscular`) }
+      <div class="card"><div class="eyebrow">Peso mais recente</div><div class="finance-balance">${Number(current).toFixed(1)} kg</div><p style="color:var(--muted)">Registre uma vez por semana, em condições parecidas.</p><button class="btn primary full" data-action="log-weight">Registrar pesagem</button></div>
+      <div class="section-title"><h2>Histórico</h2></div><div class="list">${data.weights.length?data.weights.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(w=>`<div class="list-item"><div><h3>${Number(w.weight).toFixed(1)} kg</h3><p>${formatDate(w.date)}${w.notes?` · ${escapeHTML(w.notes)}`:''}</p></div><button class="small-icon-btn" data-delete-weight="${w.id}">×</button></div>`).join(''):`<div class="empty"><span class="emoji">⚖️</span>Ainda não há pesagens semanais.</div>`}</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderDevotional() {
+    const devo=DEVOTIONALS[(Math.floor(parseLocalDate(todayKey()).getTime()/86400000)) % DEVOTIONALS.length];
+    const todayGratitude=data.gratitude.find(g=>g.date===todayKey());
+    const page=`<section class="page">${backHeader('Até dez minutos','Devocional da manhã',devo.ref)}
+      <div class="card devotional-card"><p class="quote">“${escapeHTML(devo.verse)}”</p><div class="ref">${devo.ref}</div><div class="hr"></div><h3>Reflexão</h3><p style="line-height:1.6">${escapeHTML(devo.reflection)}</p><h3>Oração guiada</h3><p style="line-height:1.6">${escapeHTML(devo.prayer)}</p></div>
+      <div class="card"><h2>Três motivos de gratidão</h2><form id="gratitude-form" class="form-grid"><div class="field"><input name="one" placeholder="1. Sou grato por..." value="${escapeHTML(todayGratitude?.items?.[0]||'')}"></div><div class="field"><input name="two" placeholder="2. Sou grato por..." value="${escapeHTML(todayGratitude?.items?.[1]||'')}"></div><div class="field"><input name="three" placeholder="3. Sou grato por..." value="${escapeHTML(todayGratitude?.items?.[2]||'')}"></div><div class="field"><label>Pedido de oração</label><textarea name="prayer" placeholder="Coloque diante de Deus o que está ocupando sua mente.">${escapeHTML(todayGratitude?.prayer||'')}</textarea></div><button class="btn primary full">Salvar e iniciar meu dia</button></form></div>
+      <div class="notice">Os trechos são apresentados em linguagem simples para uso devocional. Para estudo aprofundado, consulte a tradução bíblica de sua preferência.</div></section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderReviews() {
+    const todayReview=data.dailyReviews.find(r=>r.date===todayKey());
+    const nextTasks=tasksForDate(localDate(addDays(new Date(),1))).filter(t=>t.status!=='concluida');
+    const page=`<section class="page">${backHeader('Fechar o dia sem culpa','Revisões','Dois ou três minutos')}
+      <div class="card"><h2>Revisão de hoje</h2><form id="daily-review" class="form-grid"><div class="field"><label>O que avançou hoje?</label><textarea name="wins" placeholder="Pequenas vitórias também contam.">${escapeHTML(todayReview?.wins||'')}</textarea></div><div class="field"><label>O que ficou ocupando sua cabeça?</label><textarea name="mind" placeholder="Tire da cabeça e coloque aqui.">${escapeHTML(todayReview?.mind||'')}</textarea></div><div class="field"><label>Energia do dia</label><select name="energy"><option value="baixa">Baixa</option><option value="media" ${todayReview?.energy!=='alta'?'selected':''}>Média</option><option value="alta" ${todayReview?.energy==='alta'?'selected':''}>Alta</option></select></div><div class="checkbox-line"><input type="checkbox" name="clothes" id="clothes" ${todayReview?.clothes?'checked':''}><label for="clothes">Roupa e itens de amanhã separados</label></div><button class="btn primary full">Salvar revisão</button></form></div>
+      <div class="card"><h2>Amanhã</h2>${nextTasks.length?nextTasks.slice(0,3).map(t=>`<div class="task-row"><div class="time">${t.time}</div><div><h3>${escapeHTML(t.title)}</h3><p>${CATEGORY_META[t.category]?.label||''}</p></div><span>›</span></div>`).join(''):`<p style="color:var(--muted)">Nenhuma tarefa adicional cadastrada. A rotina fixa continuará aparecendo normalmente.</p>`}</div>
+      <button class="btn soft full" data-action="weekly-review">Abrir revisão semanal</button></section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderTaskStatus() {
+    const groups=[['pausada','Pausadas'],['reagendada','Reagendadas'],['engavetada','Engavetadas'],['bloqueada','Bloqueadas']];
+    const page=`<section class="page">${backHeader('Nada desaparece','Tarefas especiais','Retome conscientemente')}${groups.map(([status,label])=>{const tasks=data.tasks.filter(t=>status==='engavetada'?(t.status==='engavetada'||t.reschedules>=2):t.status===status); return `<div class="section-title"><h2>${label}</h2><span class="chip">${tasks.length}</span></div><div class="list">${tasks.length?tasks.map(t=>`<div class="list-item" data-open-item="${t.id}" data-type="task"><div><h3>${escapeHTML(t.title)}</h3><p>${CATEGORY_META[t.category]?.label||''} · ${t.reschedules} reagendamento(s) · ${t.pauses} pausa(s)</p></div><span>›</span></div>`).join(''):`<div class="empty">Nenhuma tarefa nesta situação.</div>`}</div>`}).join('')}</section>`;
+    return renderShell(page,'more');
+  }
+
+  function renderSettings() {
+    const level=Math.floor(data.gamification.xp/100)+1; const xpIn=data.gamification.xp%100;
+    const page=`<section class="page">${backHeader('Personalize sem complicar','Configurações','Dados locais e backup')}
+      <div class="card"><h2>Seu progresso</h2><div class="kpi-row"><div class="kpi"><strong>${level}</strong><span>Nível</span></div><div class="kpi"><strong>${data.gamification.xp}</strong><span>XP total</span></div><div class="kpi"><strong>${data.gamification.stamps}</strong><span>Carimbos</span></div></div><div class="progress good"><span style="width:${xpIn}%"></span></div><p class="metric-sub">${xpIn}/100 para o próximo nível. Um dia ruim não apaga o progresso.</p></div>
+      <div class="card"><h2>Aparência</h2><div class="tabs">${[['light','Claro'],['dark','Escuro'],['auto','Automático']].map(([v,l])=>`<button class="tab ${data.profile.theme===v?'active':''}" data-theme-choice="${v}">${l}</button>`).join('')}</div></div>
+      <div class="card"><h2>Metas</h2><form id="goals-form" class="form-grid"><div class="form-grid two"><div class="field"><label>Calorias por dia</label><input name="calorieTarget" type="number" value="${data.profile.calorieTarget}"></div><div class="field"><label>Água em ml</label><input name="waterTarget" type="number" value="${data.profile.waterTarget}"></div></div><div class="form-grid two"><div class="field"><label>Tamanho do copo</label><input name="cupSize" type="number" value="${data.profile.cupSize}"></div><div class="field"><label>Peso atual</label><input name="weight" type="number" step="0.1" value="${data.profile.weight}"></div></div><button class="btn primary full">Salvar metas</button></form></div>
+      <div class="card"><h2>Notificações</h2><p style="color:var(--muted)">No navegador, os lembretes funcionam melhor enquanto o app está aberto. O iPhone pode limitar notificações em segundo plano.</p><button class="btn soft full" data-action="enable-notifications">Autorizar notificações</button></div>
+      <div class="card"><h2>Backup</h2><div class="action-grid"><button class="btn" data-action="export-data">Exportar arquivo</button><label class="btn" style="display:grid;place-items:center;cursor:pointer">Importar arquivo<input type="file" id="import-data" accept="application/json" hidden></label></div></div>
+      <div class="card"><h2>Segurança</h2><button class="btn" data-action="change-pin">Alterar PIN</button><button class="btn ghost" data-action="lock-now" style="margin-left:6px">Bloquear agora</button></div>
+      <div class="card danger-zone"><h2>Zona de cuidado</h2><p style="color:var(--muted)">Apagar dados remove tudo deste aparelho. Exporte um backup antes.</p><button class="btn warn" data-action="reset-app">Apagar todos os dados</button></div>
+      <p class="metric-sub" style="text-align:center">ROTINA v1.0 · despertador e QR Code desativados</p></section>`;
+    return renderShell(page,'more');
+  }
+
+  function render() {
+    applyTheme();
+    if (!data.profile.configured) return renderOnboarding();
+    if (sessionStorage.getItem(SESSION_UNLOCK)!=='1') return renderLock();
+    let html;
+    switch(route) {
+      case 'today': html=renderToday(); break;
+      case 'agenda': html=renderAgenda(); break;
+      case 'add': html=renderAdd(); break;
+      case 'projects': html=renderProjects(); break;
+      case 'food': html=renderFood(); break;
+      case 'inventory': html=renderInventory(); break;
+      case 'shopping': html=renderShopping(); break;
+      case 'finance': html=renderFinance(); break;
+      case 'workout': html=renderWorkout(); break;
+      case 'weight': html=renderWeight(); break;
+      case 'devotional': html=renderDevotional(); break;
+      case 'reviews': html=renderReviews(); break;
+      case 'task-status': html=renderTaskStatus(); break;
+      case 'settings': html=renderSettings(); break;
+      case 'more': default: html=renderMoreMenu(); break;
+    }
+    document.getElementById('app').innerHTML=html;
+    lastRender=Date.now();
+    renderModal();
+  }
+
+  function showToast(message, timeout=2600) {
+    const root=document.getElementById('toast-root');
+    root.innerHTML=`<div class="toast">${escapeHTML(message)}</div>`;
+    setTimeout(()=>{ if(root) root.innerHTML=''; },timeout);
+  }
+
+  function closeModal() { modalState=null; renderModal(); }
+  function openModal(type,payload={}) { modalState={type,payload}; renderModal(); }
+
+  function renderModal() {
+    const root=document.getElementById('modal-root');
+    if (!modalState) { root.innerHTML=''; return; }
+    const {type,payload}=modalState;
+    let content='';
+    if (type==='meal') {
+      content=`<h2>Registrar refeição</h2><p>Use uma estimativa simples. Você pode corrigir depois.</p><form id="meal-form" class="form-grid"><div class="field"><label>O que você comeu?</label><input name="name" placeholder="Ex.: arroz, feijão, salada e carne" required></div><div class="form-grid two"><div class="field"><label>Calorias estimadas</label><input name="calories" type="number" min="0" value="500" required></div><div class="field"><label>Proteína aproximada</label><input name="protein" type="number" min="0" value="20"></div></div><div class="field"><label>Horário</label><input name="time" type="time" value="${pad(new Date().getHours())}:${pad(new Date().getMinutes())}"></div><button class="btn primary full">Salvar refeição</button></form>`;
+    } else if (type==='food') {
+      const item=payload.id?data.inventory.find(i=>i.id===payload.id):null;
+      content=`<h2>${item?'Editar':'Adicionar'} alimento</h2><p>Cadastre somente o que realmente está disponível.</p><form id="food-form" class="form-grid"><input type="hidden" name="id" value="${item?.id||''}"><div class="field"><label>Nome</label><input name="name" value="${escapeHTML(item?.name||'')}" required></div><div class="form-grid two"><div class="field"><label>Quantidade</label><input type="number" step="0.1" name="quantity" value="${item?.quantity||1}"></div><div class="field"><label>Unidade</label><input name="unit" value="${escapeHTML(item?.unit||'unidades')}"></div></div><div class="form-grid two"><div class="field"><label>Calorias por porção</label><input type="number" name="calories" value="${item?.calories||0}"></div><div class="field"><label>Proteína por porção</label><input type="number" name="protein" value="${item?.protein||0}"></div></div><div class="field"><label>Onde está?</label><input name="location" value="${escapeHTML(item?.location||'Casa')}"></div><button class="btn primary full">Salvar alimento</button></form>`;
+    } else if (type==='shopping') {
+      content=`<h2>Adicionar à lista</h2><p>Classifique para saber o que comprar primeiro.</p><form id="shopping-form" class="form-grid"><div class="field"><label>Item</label><input name="name" required></div><div class="form-grid two"><div class="field"><label>Quantidade</label><input name="qty" value="1 unidade"></div><div class="field"><label>Prioridade</label><select name="priority"><option value="essencial">Essencial</option><option value="importante">Importante</option><option value="opcional">Opcional</option></select></div></div><div class="field"><label>Preço estimado</label><input name="estimated" type="number" step="0.01" value="0"></div><button class="btn primary full">Adicionar</button></form>`;
+    } else if (type==='bill') {
+      content=`<h2>Nova conta a pagar</h2><p>Escolha corretamente a origem. Os saldos não serão misturados.</p><form id="bill-form" class="form-grid"><div class="field"><label>Conta</label><input name="name" placeholder="Ex.: internet" required></div><div class="form-grid two"><div class="field"><label>Valor</label><input name="amount" type="number" min="0" step="0.01" required></div><div class="field"><label>Vencimento</label><input name="dueDate" type="date" value="${todayKey()}" required></div></div><div class="field"><label>Origem</label><select name="accountId">${data.accounts.map(a=>`<option value="${a.id}" ${a.id===data.settings.financeAccount?'selected':''}>${escapeHTML(a.name)}</option>`).join('')}</select></div><button class="btn primary full">Salvar conta</button></form>`;
+    } else if (type==='balance') {
+      const account=activeAccount();
+      content=`<h2>Atualizar saldo</h2><p>${escapeHTML(account.name)}. Este valor não será combinado com as outras contas.</p><form id="balance-form" class="form-grid"><div class="field"><label>Saldo disponível agora</label><input name="balance" type="number" step="0.01" value="${account.balance}" required></div><button class="btn primary full">Salvar saldo</button></form>`;
+    } else if (type==='weight') {
+      content=`<h2>Registrar pesagem</h2><p>Pequenas oscilações são normais. Observe a tendência semanal.</p><form id="weight-form" class="form-grid"><div class="form-grid two"><div class="field"><label>Data</label><input name="date" type="date" value="${todayKey()}"></div><div class="field"><label>Peso</label><input name="weight" type="number" step="0.1" value="${data.profile.weight}"></div></div><div class="field"><label>Observação</label><input name="notes" placeholder="Ex.: antes do café"></div><button class="btn primary full">Salvar pesagem</button></form>`;
+    } else if (type==='workout') {
+      content=`<h2>Registrar treino</h2><p>O objetivo agora é manter frequência, não criar um sistema complexo de musculação.</p><form id="workout-form" class="form-grid"><div class="form-grid two"><div class="field"><label>Data</label><input name="date" type="date" value="${todayKey()}"></div><div class="field"><label>Duração</label><input name="duration" type="number" value="45"></div></div><div class="field"><label>Observação</label><input name="notes" placeholder="Ex.: treino completo, energia média"></div><button class="btn primary full">Salvar treino</button></form>`;
+    } else if (type==='task') {
+      const t=data.tasks.find(x=>x.id===payload.id); if (!t) return closeModal();
+      content=`<div class="task-meta">${categoryChip(t.category)}<span class="chip">${statusLabel(t.status)}</span></div><h2 style="margin-top:12px">${escapeHTML(t.title)}</h2><p>${escapeHTML(t.description||'Sem descrição adicional.')}</p><div class="next-action"><strong>Próximo passo</strong>${escapeHTML(t.nextAction||'Defina a menor ação possível.')}</div><div class="chip-row"><span class="chip">${t.date?formatDate(t.date):'Sem data'} · ${t.time||'flexível'}</span><span class="chip">Importância ${t.importance}/5</span><span class="chip">${t.duration} min</span>${t.moneyRequired?`<span class="chip warn">Depende de ${formatMoney(t.moneyRequired)}</span>`:''}</div><div class="modal-actions"><button class="btn good" data-action="complete-item" data-id="${t.id}" data-type="task">✓ Concluir</button><button class="btn primary" data-action="start-item" data-id="${t.id}" data-type="task">▶ Iniciar foco</button><button class="btn" data-action="reschedule-item" data-id="${t.id}">↻ Reagendar</button><button class="btn" data-action="pause-item" data-id="${t.id}" data-type="task">Ⅱ Pausar</button><button class="btn soft" data-action="help-item" data-id="${t.id}" data-type="task">Preciso de ajuda</button><button class="btn ghost" data-action="edit-task" data-id="${t.id}">Editar</button><button class="btn warn" data-action="delete-task" data-id="${t.id}">Excluir</button></div>`;
+    } else if (type==='routine') {
+      const r=dayItems(payload.date||todayKey()).find(x=>x.id===payload.id); if(!r)return closeModal();
+      content=`${categoryChip(r.category)}<h2 style="margin-top:12px">${escapeHTML(r.title)}</h2><p>Atividade recorrente da sua rotina-base.</p><div class="next-action"><strong>Faça primeiro</strong>${escapeHTML(r.nextAction)}</div><div class="chip-row"><span class="chip">${r.time}–${r.end}</span><span class="chip">${r.duration} min</span></div><div class="modal-actions"><button class="btn good" data-action="complete-item" data-id="${r.id}" data-type="routine">✓ Marcar concluída</button><button class="btn primary" data-action="start-item" data-id="${r.id}" data-type="routine">▶ Iniciar</button></div>`;
+    } else if (type==='reschedule') {
+      const t=data.tasks.find(x=>x.id===payload.id); if(!t)return closeModal();
+      const second=t.reschedules>=1;
+      content=`<h2>${second?'Esta tarefa já foi adiada':'Reagendar tarefa'}</h2><p>${second?'Para não engavetá-la silenciosamente, escolha conscientemente como continuar.':'Escolha uma nova data e registre o motivo.'}</p>${second?`<div class="notice" style="margin-bottom:12px">${escapeHTML(t.title)} já foi reagendada ${t.reschedules} vez(es).</div><div class="modal-actions"><button class="btn primary" data-action="five-minute" data-id="${t.id}">Começar por 5 minutos</button><button class="btn" data-action="break-task" data-id="${t.id}">Dividir em partes menores</button><button class="btn soft" data-action="help-item" data-id="${t.id}" data-type="task">Pedir ajuda ao ChatGPT</button><button class="btn warn" data-action="force-reschedule" data-id="${t.id}">Reagendar vendo o impacto</button><button class="btn ghost" data-action="block-task" data-id="${t.id}">Marcar como bloqueada</button></div>`:`<form id="reschedule-form" class="form-grid"><input type="hidden" name="id" value="${t.id}"><div class="form-grid two"><div class="field"><label>Nova data</label><input name="date" type="date" value="${localDate(addDays(parseLocalDate(t.date),1))}" required></div><div class="field"><label>Novo horário</label><input name="time" type="time" value="${t.time||'18:30'}"></div></div><div class="field"><label>Por que precisa mudar?</label><input name="reason" required placeholder="Ex.: surgiu um prazo de cliente"></div><button class="btn primary full">Confirmar reagendamento</button></form>`}`;
+    } else if (type==='forced-reschedule') {
+      const t=data.tasks.find(x=>x.id===payload.id); if(!t)return closeModal();
+      content=`<h2>Reagendamento consciente</h2><p>A tarefa será marcada como possível engavetamento e continuará visível na área especial.</p><form id="forced-reschedule-form" class="form-grid"><input type="hidden" name="id" value="${t.id}"><div class="form-grid two"><div class="field"><label>Nova data</label><input name="date" type="date" value="${localDate(addDays(parseLocalDate(t.date),1))}"></div><div class="field"><label>Horário</label><input name="time" type="time" value="${t.time||'18:30'}"></div></div><div class="field"><label>Motivo obrigatório</label><textarea name="reason" required></textarea></div><button class="btn warn full">Aceitar impacto e reagendar</button></form>`;
+    } else if (type==='help') {
+      const item=payload.type==='task'?data.tasks.find(x=>x.id===payload.id):dayItems(todayKey()).find(x=>x.id===payload.id);
+      content=`<h2>O que está acontecendo agora?</h2><p>Escolha o motivo mais próximo. O aplicativo montará um pedido de ajuda completo.</p><form id="help-form" class="form-grid"><input type="hidden" name="id" value="${payload.id}"><input type="hidden" name="type" value="${payload.type}"><div class="field"><label>Estou travado porque...</label><select name="reason"><option>Não sei por onde começar</option><option>A tarefa parece grande demais</option><option>Estou cansado</option><option>Estou ansioso</option><option>Estou distraído</option><option>Não tenho as informações necessárias</option><option>Não tenho dinheiro para continuar</option><option>Não quero fazer esta tarefa</option></select></div><div class="field"><label>Tempo disponível agora</label><select name="available"><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30" selected>30 minutos</option><option value="60">1 hora</option></select></div><button class="btn primary full">Copiar contexto e abrir ChatGPT</button></form><button class="btn soft full" data-action="five-minute" data-id="${item?.id}" style="margin-top:8px">Só começar por 5 minutos</button>`;
+    } else if (type==='focus') {
+      const item=payload.item; const method=payload.method||suggestFocusMethod(item); const duration=method==='five'?5:item.duration||25;
+      content=`<div class="eyebrow">Modo de foco</div><h2>${escapeHTML(item.title)}</h2><p>${escapeHTML(item.nextAction||'Execute o primeiro passo concreto.')}</p><div id="focus-clock" data-seconds="${duration*60}" style="font-size:3.2rem;font-weight:950;text-align:center;letter-spacing:-.06em;margin:22px 0">${pad(duration)}:00</div><div class="chip-row" style="justify-content:center"><span class="chip">Método: ${method==='five'?'5 minutos':method==='pomodoro'?'Pomodoro':method==='countdown'?'Contagem regressiva':'Cronômetro livre'}</span></div><div class="modal-actions"><button class="btn primary" data-focus-toggle>▶ Iniciar</button><button class="btn good" data-action="complete-item" data-id="${item.id}" data-type="${item.type}">✓ Concluir</button><button class="btn" data-close-modal>Pausar e fechar</button></div>`;
+    } else if (type==='energy') {
+      const suggestion=getEnergySuggestion(data.settings.activeEnergy);
+      content=`<h2>Uma ação compatível com sua energia</h2><p>Você marcou energia ${data.settings.activeEnergy}.</p>${suggestion?`<div class="next-action"><strong>Sugestão</strong>${escapeHTML(suggestion.title)}</div><p>${escapeHTML(suggestion.nextAction||'Comece pelo menor passo.')}</p><div class="modal-actions"><button class="btn primary" data-action="start-item" data-id="${suggestion.id}" data-type="task">Começar</button><button class="btn" data-open-item="${suggestion.id}" data-type="task">Ver detalhes</button></div>`:`<div class="empty">Não encontrei uma tarefa compatível. Considere beber água, comer algo ou fazer cinco minutos de organização.</div>`}`;
+    } else if (type==='project') {
+      const p=data.projects.find(x=>x.id===payload.id); if(!p)return closeModal();
+      const progress=projectProgress(p);
+      content=`<h2>${escapeHTML(p.name)}</h2><p>${escapeHTML(p.description)}</p><div class="progress"><span style="width:${progress.pct}%;background:${p.color}"></span></div><div class="milestone-list">${p.milestones.map(m=>`<div class="milestone"><button class="check-btn ${m.done?'done':''}" data-milestone="${m.id}" data-project="${p.id}">${m.done?'✓':''}</button><div><h4>${escapeHTML(m.title)}</h4><p>${m.free?'Pode avançar sem dinheiro':'Depende de capital'}</p></div><button class="small-icon-btn" data-action="milestone-task" data-project="${p.id}" data-milestone="${m.id}">＋</button></div>`).join('')}</div>`;
+    } else if (type==='pin-change') {
+      content=`<h2>Alterar PIN</h2><p>Crie um novo PIN de quatro ou seis números.</p><form id="pin-change-form" class="form-grid"><div class="field"><label>Novo PIN</label><input type="password" inputmode="numeric" maxlength="6" name="pin" required></div><div class="field"><label>Confirmar</label><input type="password" inputmode="numeric" maxlength="6" name="confirm" required></div><button class="btn primary full">Alterar PIN</button></form>`;
+    } else if (type==='weekly') {
+      const start=getWeekStart(); const end=addDays(start,6); const tasks=data.tasks.filter(t=>t.completedAt&&new Date(t.completedAt)>=start&&new Date(t.completedAt)<addDays(end,1));
+      const waterDays=Array.from({length:7},(_,i)=>dailyWater(localDate(addDays(start,i)))>=data.profile.waterTarget).filter(Boolean).length;
+      content=`<h2>Revisão da semana</h2><p>${formatDate(start)} a ${formatDate(end)}</p><div class="kpi-row"><div class="kpi"><strong>${tasks.length}</strong><span>Tarefas</span></div><div class="kpi"><strong>${waterDays}/7</strong><span>Meta de água</span></div><div class="kpi"><strong>${data.tasks.filter(t=>t.reschedules>=2).length}</strong><span>Engavetadas</span></div></div><form id="weekly-review-form" class="form-grid" style="margin-top:14px"><div class="field"><label>O que funcionou?</label><textarea name="worked"></textarea></div><div class="field"><label>O que deve mudar?</label><textarea name="change"></textarea></div><button class="btn primary full">Salvar revisão semanal</button></form>`;
+    }
+    root.innerHTML=`<div class="modal-backdrop" data-close-backdrop><div class="modal" role="dialog" aria-modal="true"><button class="small-icon-btn" data-close-modal style="float:right">×</button>${content}</div></div>`;
+  }
+
+  function suggestFocusMethod(item) {
+    if ((item.duration||15)<=10) return 'countdown';
+    if (item.reschedules>=1 || item.pauses>=2) return 'five';
+    if ((item.duration||15)>=25) return 'pomodoro';
+    return 'countdown';
+  }
+
+  function getEnergySuggestion(energy) {
+    const rank={baixa:1,media:2,alta:3};
+    const candidates=data.tasks.filter(t=>!['concluida','cancelada','bloqueada'].includes(t.status) && rank[t.energy||'media']<=rank[energy]);
+    return candidates.sort((a,b)=>(b.importance+b.urgency)-(a.importance+a.urgency) || minutesOf(a.time)-minutesOf(b.time))[0] || null;
+  }
+
+  function completeItem(id,type) {
+    let importance=3, title='Atividade';
+    if (type==='routine') {
+      const item=dayItems(todayKey()).find(x=>x.id===id); if(!item)return;
+      setRoutineDone(id,todayKey(),true); importance=item.importance||4; title=item.title;
+      if (item.category==='agua') addWater(false);
+    } else {
+      const t=data.tasks.find(x=>x.id===id); if(!t)return;
+      t.status='concluida'; t.completedAt=Date.now(); importance=t.importance||3; title=t.title;
+      saveData();
+    }
+    const xp=10+importance*5+(type==='task'?(data.tasks.find(x=>x.id===id)?.reschedules||0)*10:0);
+    data.gamification.xp+=xp; data.gamification.stamps+=1;
+    const date=todayKey(); data.gamification.daily[date]=(data.gamification.daily[date]||0)+1;
+    saveData(); closeModal(); dopamine(title,xp); render();
+  }
+
+  function dopamine(title,xp) {
+    if (data.profile.sound) playCompletionSound();
+    if (data.profile.vibration && navigator.vibrate) navigator.vibrate([60,40,90]);
+    const done=completedToday();
+    const overlay=document.createElement('div'); overlay.className='stamp-overlay'; overlay.innerHTML=`<div style="text-align:center"><div class="stamp">Concluído</div><div class="card-flat" style="margin-top:14px;min-width:260px"><strong>+${xp} XP · ${done} no dia</strong><div class="progress good"><span style="width:${clamp(done/10*100,8,100)}%"></span></div><span style="color:var(--muted);font-size:.8rem">${escapeHTML(title)}</span></div></div>`;
+    document.body.appendChild(overlay); setTimeout(()=>overlay.remove(),1200);
+  }
+
+  function playCompletionSound() {
+    try {
+      const ctx=new (window.AudioContext||window.webkitAudioContext)();
+      [523.25,659.25,783.99].forEach((freq,i)=>{const o=ctx.createOscillator();const g=ctx.createGain();o.frequency.value=freq;o.type='sine';g.gain.setValueAtTime(.0001,ctx.currentTime+i*.08);g.gain.exponentialRampToValueAtTime(.16,ctx.currentTime+i*.08+.02);g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+i*.08+.22);o.connect(g).connect(ctx.destination);o.start(ctx.currentTime+i*.08);o.stop(ctx.currentTime+i*.08+.24);});
+    } catch {}
+  }
+
+  function addWater(withToast=true) {
+    data.water.push({id:uid('water'),date:todayKey(),time:`${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`,amount:data.profile.cupSize}); saveData();
+    if(withToast) showToast(`+ ${data.profile.cupSize} ml. Você já bebeu ${(dailyWater()/1000).toFixed(2)} L hoje.`);
+    render();
+  }
+
+  function parseQuickTask(text) {
+    const lower=text.toLowerCase(); let date=todayKey(), time='18:30', category='outros', importance=3, urgency=2;
+    if (lower.includes('amanhã')) date=localDate(addDays(new Date(),1));
+    if (lower.includes('hoje')) date=todayKey();
+    const timeMatch=lower.match(/(?:às|as| )\s*(\d{1,2})(?::|h)(\d{2})?/); if(timeMatch) time=`${pad(Number(timeMatch[1]))}:${pad(Number(timeMatch[2]||0))}`;
+    const maps=[['trendwear',['cliente','orçamento','pedido','entrega','trendwear','facebook','campanha','corte','personalização']],['quadroja',['quadro','yampi','gateway','ecommerce','caneca','prensa']],['academia',['academia','treino']],['igreja',['igreja','ensaio','culto']],['japones',['japonês','japones','aula']],['alimentacao',['comer','refeição','lanche','almoço','jantar']],['financas',['conta','pagar','vencimento','dinheiro']],['organizacao',['limpar','organizar','separar roupa']]];
+    for(const [cat,words] of maps) if(words.some(w=>lower.includes(w))) {category=cat;break;}
+    if (lower.includes('urgente')||lower.includes('cliente')||lower.includes('hoje')) {importance=5;urgency=5;}
+    const clean=text.replace(/\b(hoje|amanhã|urgente)\b/gi,'').replace(/(?:às|as)\s*\d{1,2}(?::|h)\d{0,2}/gi,'').replace(/\s+/g,' ').trim();
+    return {title:clean||text,description:'Capturada rapidamente.',category,date,time,deadline:date,importance,urgency,energy:'media',duration:15,nextAction:'Abrir o contexto e executar o primeiro passo concreto.'};
+  }
+
+  function createTask(obj) {
+    const t={id:uid('task'),title:obj.title,description:obj.description||'',category:obj.category||'outros',projectId:obj.projectId||null,date:obj.date||todayKey(),time:obj.time||'18:30',deadline:obj.deadline||obj.date||todayKey(),importance:Number(obj.importance||3),urgency:Number(obj.urgency||2),energy:obj.energy||'media',duration:Number(obj.duration||15),status:'planejada',reschedules:0,pauses:0,nextAction:obj.nextAction||'Definir o primeiro passo.',createdAt:Date.now(),moneyRequired:Number(obj.moneyRequired||0),moneyDependent:Boolean(obj.moneyDependent),completedAt:null};
+    data.tasks.push(t); saveData(); return t;
+  }
+
+  function startFocus(id,type,method=null) {
+    const item=type==='task'?data.tasks.find(x=>x.id===id):dayItems(todayKey()).find(x=>x.id===id); if(!item)return;
+    if(type==='task') { item.status='em-andamento'; saveData(); }
+    openModal('focus',{item:{...item,type},method});
+  }
+
+  function pauseItem(id,type) {
+    if(type==='routine') { showToast('A rotina fixa não desaparece. Você pode concluí-la depois.'); closeModal(); return; }
+    const t=data.tasks.find(x=>x.id===id); if(!t)return;
+    t.pauses=(t.pauses||0)+1; t.status=t.pauses>=3?'engavetada':'pausada'; saveData(); closeModal(); render(); showToast(t.status==='engavetada'?'Esta tarefa entrou em Engavetadas para continuar visível.':'Tarefa pausada e mantida na área especial.');
+  }
+
+  function makeChatPrompt(item,reason,available) {
+    return `Estou usando um aplicativo de rotina para me ajudar a destravar uma tarefa.\n\nTarefa: ${item.title}\nÁrea: ${CATEGORY_META[item.category]?.label||'Outros'}\nDescrição: ${item.description||'Não informada'}\nPróximo passo atual: ${item.nextAction||'Não definido'}\nPrazo: ${item.deadline||item.date||'Não informado'}\nImportância: ${item.importance||3}/5\nPausas: ${item.pauses||0}\nReagendamentos: ${item.reschedules||0}\nTempo disponível agora: ${available} minutos\nMinha energia: ${data.settings.activeEnergy}\nMotivo do bloqueio: ${reason}\nPróximo compromisso: ${currentAndNext().next[0]?.title||'Nenhum compromisso imediato identificado'}\n\nAjude-me de forma direta, sem motivação genérica. Divida a tarefa em passos pequenos e me diga apenas o primeiro passo concreto que devo executar agora.`;
+  }
+
+  async function copyAndOpenChatGPT(text) {
+    try { await navigator.clipboard.writeText(text); showToast('Contexto copiado. Cole na conversa que será aberta.'); }
+    catch { window.prompt('Copie este texto:',text); }
+    window.open('https://chatgpt.com/','_blank','noopener');
+  }
+
+  function checkNotifications() {
+    if (!data.profile.notifications || Notification.permission!=='granted') return;
+    const date=todayKey(); const now=nowMinutes();
+    dayItems(date).filter(i=>!i.done).forEach(item=>{
+      const diff=minutesOf(item.time)-now; const key=`${date}_${item.id}_${diff}`;
+      let should=false;
+      if(['igreja','japones'].includes(item.category)&&[30,10,0].includes(diff)) should=true;
+      else if(['alimentacao','academia','organizacao'].includes(item.category)&&[10,0].includes(diff)) should=true;
+      else if(item.type==='task'&&item.importance>=4&&[15,0,-10].includes(diff)) should=true;
+      if(should&&!data.notificationLog[key]) {
+        new Notification(item.title,{body:item.nextAction||`Horário planejado: ${item.time}`,icon:'assets/icons/icon-192.png',tag:item.id});
+        data.notificationLog[key]=Date.now(); saveData();
+      }
+    });
+  }
+
+  function exportData() {
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=`rotina-backup-${todayKey()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
+  document.addEventListener('click', async event => {
+    const nav=event.target.closest('[data-nav]'); if(nav){ navigate(nav.dataset.nav); return; }
+    const close=event.target.closest('[data-close-modal]'); if(close){closeModal();return;}
+    if(event.target.matches('[data-close-backdrop]')){closeModal();return;}
+    const onboardNext=event.target.closest('[data-onboard-next]'); if(onboardNext){onboardingStep++;render();return;}
+    const onboardFinish=event.target.closest('[data-onboard-finish]'); if(onboardFinish){data.profile.configured=true;saveData();sessionStorage.setItem(SESSION_UNLOCK,'1');route='today';render();return;}
+    const pinKey=event.target.closest('[data-pin]'); if(pinKey){ if(pinBuffer.length<(data.profile.pinHashLength||4))pinBuffer+=pinKey.dataset.pin;renderLock();return;}
+    if(event.target.closest('[data-pin-clear]')){pinBuffer=pinBuffer.slice(0,-1);renderLock();return;}
+    if(event.target.closest('[data-pin-submit]')){const h=await hashText(pinBuffer);if(h===data.profile.pinHash){sessionStorage.setItem(SESSION_UNLOCK,'1');pinBuffer='';render();}else{pinBuffer='';showToast('PIN incorreto.');renderLock();}return;}
+    if(event.target.closest('[data-reset-pin]')){if(confirm('Isso reiniciará apenas a proteção por PIN, mas exige apagar os dados locais por segurança. Exporte um backup antes. Continuar?')){localStorage.removeItem(STORAGE_KEY);location.reload();}return;}
+    const energy=event.target.closest('[data-energy]'); if(energy){data.settings.activeEnergy=energy.dataset.energy;saveData();render();return;}
+    const agendaMode=event.target.closest('[data-agenda-mode]'); if(agendaMode){data.settings.agendaMode=agendaMode.dataset.agendaMode;saveData();render();return;}
+    const agendaDate=event.target.closest('[data-agenda-date]'); if(agendaDate){data.settings.agendaDate=agendaDate.dataset.agendaDate;saveData();render();return;}
+    const shift=event.target.closest('[data-shift-date]'); if(shift){const amount=Number(shift.dataset.shiftDate);data.settings.agendaDate=localDate(addDays(parseLocalDate(data.settings.agendaDate),amount));saveData();render();return;}
+    const account=event.target.closest('[data-account]'); if(account){data.settings.financeAccount=account.dataset.account;saveData();render();return;}
+    const theme=event.target.closest('[data-theme-choice]'); if(theme){data.profile.theme=theme.dataset.themeChoice;saveData();render();return;}
+    const openItem=event.target.closest('[data-open-item]'); if(openItem){openModal(openItem.dataset.type,{id:openItem.dataset.openItem,date:data.settings.agendaDate});return;}
+    const milestone=event.target.closest('[data-milestone]'); if(milestone){const p=data.projects.find(x=>x.id===milestone.dataset.project);const m=p?.milestones.find(x=>x.id===milestone.dataset.milestone);if(m){m.done=!m.done;saveData();if(m.done)dopamine(m.title,15);render();}return;}
+    const toggleShopping=event.target.closest('[data-toggle-shopping]'); if(toggleShopping){const i=data.shopping.find(x=>x.id===toggleShopping.dataset.toggleShopping);if(i){i.bought=!i.bought;saveData();render();}return;}
+    const toggleBill=event.target.closest('[data-toggle-bill]'); if(toggleBill){const b=data.bills.find(x=>x.id===toggleBill.dataset.toggleBill);if(b){b.paid=!b.paid;saveData();render();}return;}
+    const action=event.target.closest('[data-action]');
+    if(action){
+      const id=action.dataset.id, type=action.dataset.type;
+      switch(action.dataset.action){
+        case 'add-water': addWater(); break;
+        case 'quick-meal': openModal('meal'); break;
+        case 'add-food': openModal('food'); break;
+        case 'add-shopping': openModal('shopping'); break;
+        case 'add-bill': openModal('bill'); break;
+        case 'update-balance': openModal('balance'); break;
+        case 'log-weight': openModal('weight'); break;
+        case 'log-workout': openModal('workout'); break;
+        case 'complete-item': completeItem(id,type); break;
+        case 'start-item': startFocus(id,type); break;
+        case 'pause-item': pauseItem(id,type); break;
+        case 'help-item': openModal('help',{id,type}); break;
+        case 'reschedule-item': openModal('reschedule',{id}); break;
+        case 'force-reschedule': openModal('forced-reschedule',{id}); break;
+        case 'five-minute': {const t=data.tasks.find(x=>x.id===id);if(t)startFocus(id,'task','five');} break;
+        case 'break-task': {const t=data.tasks.find(x=>x.id===id);if(t){t.nextAction='Execute apenas a primeira parte desta tarefa durante cinco minutos.';t.duration=Math.min(t.duration||25,10);t.status='planejada';saveData();closeModal();render();showToast('A tarefa foi reduzida para um primeiro passo de até 10 minutos.');}} break;
+        case 'block-task': {const t=data.tasks.find(x=>x.id===id);if(t){t.status='bloqueada';saveData();closeModal();render();showToast('Tarefa marcada como bloqueada e mantida visível.');}} break;
+        case 'energy-suggestion': openModal('energy'); break;
+        case 'show-project': openModal('project',{id:action.dataset.project}); break;
+        case 'milestone-task': {const p=data.projects.find(x=>x.id===action.dataset.project);const m=p?.milestones.find(x=>x.id===action.dataset.milestone);if(m){const t=createTask({title:m.title,description:`Etapa do projeto ${p.name}.`,category:p.id==='quadroja'?'quadroja':'trendwear',projectId:p.id,date:localDate(addDays(new Date(),1)),time:'18:30',deadline:localDate(addDays(new Date(),7)),importance:4,urgency:2,energy:'media',duration:25,nextAction:`Definir o primeiro passo para: ${m.title}`,moneyRequired:m.cost||0});closeModal();showToast('Etapa adicionada como tarefa.');navigate('agenda');}} break;
+        case 'weekly-review': openModal('weekly'); break;
+        case 'enable-notifications': if(!('Notification'in window))showToast('Este navegador não oferece notificações.');else{const perm=await Notification.requestPermission();showToast(perm==='granted'?'Notificações autorizadas.':'Permissão não concedida.');} break;
+        case 'export-data': exportData(); break;
+        case 'change-pin': openModal('pin-change'); break;
+        case 'lock-now': sessionStorage.removeItem(SESSION_UNLOCK);render();break;
+        case 'reset-app': if(confirm('Apagar todos os dados locais do ROTINA? Esta ação não pode ser desfeita.')){localStorage.removeItem(STORAGE_KEY);sessionStorage.clear();location.reload();}break;
+        case 'delete-task': if(confirm('Excluir esta tarefa?')){data.tasks=data.tasks.filter(x=>x.id!==id);saveData();closeModal();render();}break;
+        case 'new-project': showToast('Para manter o app simples, novos projetos serão adicionados em uma próxima revisão. Trendwear e Quadro Já já estão completos.');break;
+      }
+      return;
+    }
+    const editFood=event.target.closest('[data-edit-food]');if(editFood){openModal('food',{id:editFood.dataset.editFood});return;}
+    const deleteFood=event.target.closest('[data-delete-food]');if(deleteFood&&confirm('Remover este alimento do estoque?')){data.inventory=data.inventory.filter(x=>x.id!==deleteFood.dataset.deleteFood);saveData();render();return;}
+    const deleteMeal=event.target.closest('[data-delete-meal]');if(deleteMeal){data.meals=data.meals.filter(x=>x.id!==deleteMeal.dataset.deleteMeal);saveData();render();return;}
+    const deleteShopping=event.target.closest('[data-delete-shopping]');if(deleteShopping){data.shopping=data.shopping.filter(x=>x.id!==deleteShopping.dataset.deleteShopping);saveData();render();return;}
+    const deleteBill=event.target.closest('[data-delete-bill]');if(deleteBill){data.bills=data.bills.filter(x=>x.id!==deleteBill.dataset.deleteBill);saveData();render();return;}
+    const deleteWorkout=event.target.closest('[data-delete-workout]');if(deleteWorkout){data.workouts=data.workouts.filter(x=>x.id!==deleteWorkout.dataset.deleteWorkout);saveData();render();return;}
+    const deleteWeight=event.target.closest('[data-delete-weight]');if(deleteWeight){data.weights=data.weights.filter(x=>x.id!==deleteWeight.dataset.deleteWeight);saveData();render();return;}
+    const focusToggle=event.target.closest('[data-focus-toggle]');if(focusToggle){toggleFocusClock(focusToggle);return;}
+  });
+
+  document.addEventListener('change', event=>{
+    if(event.target.id==='agenda-date'){data.settings.agendaDate=event.target.value;saveData();render();}
+    if(event.target.id==='import-data'){
+      const file=event.target.files?.[0]; if(!file)return; const reader=new FileReader(); reader.onload=()=>{try{const imported=JSON.parse(reader.result);if(!imported.profile||!imported.tasks)throw new Error('Arquivo inválido');data=imported;saveData();showToast('Backup importado.');setTimeout(()=>location.reload(),800);}catch(e){showToast('Não foi possível importar este arquivo.');}};reader.readAsText(file);
+    }
+  });
+
+  document.addEventListener('submit', async event=>{
+    event.preventDefault(); const form=event.target; const formId=form.getAttribute('id'); const fd=new FormData(form); const obj=Object.fromEntries(fd.entries());
+    if(formId==='onboard-pin'){
+      if(!/^\d{4}$|^\d{6}$/.test(obj.pin)){showToast('Use quatro ou seis números.');return;}
+      if(obj.pin!==obj.confirm){showToast('Os PINs não conferem.');return;}
+      data.profile.name=obj.name.trim()||'Luan'; data.profile.pinHash=await hashText(obj.pin); data.profile.pinHashLength=obj.pin.length; saveData(); onboardingStep=3; render(); return;
+    }
+    if(formId==='task-form'){
+      createTask({...obj,moneyDependent:fd.has('moneyDependent')}); showToast('Tarefa salva e mantida visível na agenda.');navigate('today'); return;
+    }
+    if(formId==='quick-capture'){
+      const parsed=parseQuickTask(obj.text); createTask(parsed); form.reset(); showToast(`Tarefa criada para ${formatDate(parsed.date)} às ${parsed.time}.`); render(); return;
+    }
+    if(formId==='meal-form'){
+      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time,name:obj.name,calories:Number(obj.calories),protein:Number(obj.protein||0)});saveData();closeModal();render();showToast('Refeição registrada.');return;
+    }
+    if(formId==='food-form'){
+      const item={id:obj.id||uid('food'),name:obj.name,quantity:Number(obj.quantity),unit:obj.unit,calories:Number(obj.calories),protein:Number(obj.protein),location:obj.location,createdAt:Date.now()};const idx=data.inventory.findIndex(x=>x.id===item.id);if(idx>=0)data.inventory[idx]={...data.inventory[idx],...item};else data.inventory.push(item);saveData();closeModal();render();showToast('Estoque atualizado.');return;
+    }
+    if(formId==='shopping-form'){
+      data.shopping.push({id:uid('shop'),name:obj.name,qty:obj.qty,priority:obj.priority,estimated:Number(obj.estimated||0),bought:false});saveData();closeModal();render();return;
+    }
+    if(formId==='bill-form'){
+      data.bills.push({id:uid('bill'),name:obj.name,amount:Number(obj.amount),dueDate:obj.dueDate,accountId:obj.accountId,paid:false,createdAt:Date.now()});saveData();closeModal();render();return;
+    }
+    if(formId==='balance-form'){
+      const a=activeAccount();a.balance=Number(obj.balance);a.updatedAt=Date.now();saveData();closeModal();render();showToast('Saldo atualizado sem misturar contas.');return;
+    }
+    if(formId==='weight-form'){
+      data.weights.push({id:uid('weight'),date:obj.date,weight:Number(obj.weight),notes:obj.notes});data.profile.weight=Number(obj.weight);saveData();closeModal();render();return;
+    }
+    if(formId==='workout-form'){
+      data.workouts.push({id:uid('workout'),date:obj.date,duration:Number(obj.duration),notes:obj.notes});saveData();closeModal();dopamine('Treino registrado',25);render();return;
+    }
+    if(formId==='gratitude-form'){
+      const entry={id:uid('gratitude'),date:todayKey(),items:[obj.one,obj.two,obj.three],prayer:obj.prayer};const idx=data.gratitude.findIndex(g=>g.date===todayKey());if(idx>=0)data.gratitude[idx]=entry;else data.gratitude.push(entry);setRoutineDone(`routine_devotional_${todayKey()}`,todayKey(),true);saveData();showToast('Devocional salvo. Seu dia pode começar.');navigate('today');return;
+    }
+    if(formId==='daily-review'){
+      const entry={id:uid('review'),date:todayKey(),wins:obj.wins,mind:obj.mind,energy:obj.energy,clothes:fd.has('clothes'),createdAt:Date.now()};const idx=data.dailyReviews.findIndex(r=>r.date===todayKey());if(idx>=0)data.dailyReviews[idx]=entry;else data.dailyReviews.push(entry);saveData();showToast('Revisão salva. Amanhã você não começa do zero.');render();return;
+    }
+    if(formId==='reschedule-form'||formId==='forced-reschedule-form'){
+      const t=data.tasks.find(x=>x.id===obj.id);if(t){t.date=obj.date;t.time=obj.time;t.reschedules=(t.reschedules||0)+1;t.lastRescheduleReason=obj.reason;t.status=t.reschedules>=2?'engavetada':'reagendada';saveData();closeModal();render();showToast(t.status==='engavetada'?'Tarefa reagendada e marcada como possível engavetamento.':'Tarefa reagendada uma vez.');}return;
+    }
+    if(formId==='help-form'){
+      const item=obj.type==='task'?data.tasks.find(x=>x.id===obj.id):dayItems(todayKey()).find(x=>x.id===obj.id);if(item)await copyAndOpenChatGPT(makeChatPrompt(item,obj.reason,obj.available));return;
+    }
+    if(formId==='goals-form'){
+      data.profile.calorieTarget=Number(obj.calorieTarget);data.profile.waterTarget=Number(obj.waterTarget);data.profile.cupSize=Number(obj.cupSize);data.profile.weight=Number(obj.weight);saveData();showToast('Metas atualizadas.');render();return;
+    }
+    if(formId==='pin-change-form'){
+      if(!/^\d{4}$|^\d{6}$/.test(obj.pin)||obj.pin!==obj.confirm){showToast('Confira o PIN e a confirmação.');return;}data.profile.pinHash=await hashText(obj.pin);data.profile.pinHashLength=obj.pin.length;saveData();closeModal();showToast('PIN alterado.');return;
+    }
+    if(formId==='weekly-review-form'){
+      data.weeklyReviews.push({id:uid('week'),date:todayKey(),worked:obj.worked,change:obj.change,createdAt:Date.now()});saveData();closeModal();showToast('Revisão semanal salva.');return;
+    }
+  });
+
+  let focusTimer=null, focusRunning=false;
+  function toggleFocusClock(button) {
+    const clock=document.getElementById('focus-clock');if(!clock)return;
+    if(focusRunning){clearInterval(focusTimer);focusRunning=false;button.textContent='▶ Continuar';return;}
+    focusRunning=true;button.textContent='Ⅱ Pausar';
+    focusTimer=setInterval(()=>{let seconds=Number(clock.dataset.seconds);if(seconds<=0){clearInterval(focusTimer);focusRunning=false;button.textContent='Tempo concluído';playCompletionSound();showToast('Bloco de foco encerrado. Decida concluir ou continuar.');return;}seconds--;clock.dataset.seconds=seconds;clock.textContent=`${pad(Math.floor(seconds/60))}:${pad(seconds%60)}`;},1000);
+  }
+
+  window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastRender>60000)render();});
+  window.addEventListener('storage',event=>{if(event.key===STORAGE_KEY){data=loadData();render();}});
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(data.profile.theme==='auto')applyTheme();});
+
+  if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn));
+  setInterval(checkNotifications,60000);
+
+  const params=new URLSearchParams(location.search);
+  if(params.get('action')==='water'&&data.profile.configured){setTimeout(()=>addWater(),500);}
+  applyTheme();
+  render();
+})();
