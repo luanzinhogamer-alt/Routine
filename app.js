@@ -58,7 +58,7 @@
     const today = todayKey();
     const tomorrow = localDate(addDays(new Date(),1));
     return {
-      version: 1,
+      version: 2,
       profile: {
         configured: false,
         name: 'Luan',
@@ -79,6 +79,7 @@
       },
       gamification: { xp:0, level:1, stamps:0, achievements:[], daily:{} },
       settings: { activeEnergy:'media', agendaMode:'dia', agendaDate:today, financeAccount:'pessoal', moreView:'menu' },
+      focusSession: null,
       tasks: [
         { id:uid('task'), title:'Levantar o capital necessário para o primeiro lote', description:'Definir quanto falta e quais formas reais existem para levantar o valor.', category:'quadroja', projectId:'quadroja', date:tomorrow, time:'18:30', deadline:tomorrow, importance:4, urgency:2, energy:'media', duration:25, status:'planejada', reschedules:0, pauses:0, nextAction:'Anotar todos os custos conhecidos do primeiro lote.', createdAt:Date.now(), moneyRequired:0, completedAt:null },
         { id:uid('task'), title:'Revisar pendências prioritárias da Trendwear', description:'Escolher no máximo três pendências que realmente precisam avançar.', category:'trendwear', projectId:'trendwear', date:today, time:'07:10', deadline:today, importance:5, urgency:4, energy:'media', duration:15, status:'planejada', reschedules:0, pauses:0, nextAction:'Abrir as conversas e pedidos ainda sem resposta.', createdAt:Date.now(), moneyRequired:0, completedAt:null },
@@ -152,10 +153,22 @@
 
   function loadData() {
     try {
+      const defaults = createDefaultData();
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createDefaultData();
+      if (!raw) return defaults;
       const parsed = JSON.parse(raw);
-      return { ...createDefaultData(), ...parsed, profile:{...createDefaultData().profile,...parsed.profile}, settings:{...createDefaultData().settings,...parsed.settings} };
+      const merged = {
+        ...defaults,
+        ...parsed,
+        version: 2,
+        profile:{...defaults.profile,...parsed.profile},
+        settings:{...defaults.settings,...parsed.settings},
+        focusSession: parsed.focusSession || null
+      };
+      if ((parsed.version||1) < 2) {
+        merged.tasks = merged.tasks.filter(t => !(t.title==='Revisar pendências prioritárias da Trendwear' && t.status!=='concluida'));
+      }
+      return merged;
     } catch (error) {
       console.error(error);
       return createDefaultData();
@@ -225,7 +238,8 @@
     ];
     if (day >= 1 && day <= 5) {
       common.push(
-        { id:`routine_work_${dateString}`, title:'Trendwear', time:'07:00', end: day===5?'16:00':'17:00', category:'trendwear', fixed:true, nextAction:'Comece revisando clientes e prazos reais do dia.' },
+        { id:`routine_work_${dateString}`, title:'Expediente Trendwear', time:'07:00', end: day===5?'16:00':'17:00', category:'trendwear', fixed:true, background:true, nextAction:'O expediente é um contexto contínuo. Execute as pequenas pendências cadastradas, uma de cada vez.' },
+        { id:`routine_trend_review_${dateString}`, title:'Revisar e cadastrar pendências da Trendwear', time:'07:05', end:'07:20', category:'trendwear', fixed:true, special:'trendwear-review', nextAction:'Abra o painel, liste o que apareceu e escolha no máximo três prioridades reais.' },
         { id:`routine_breakfast_${dateString}`, title:'Café da manhã na Trendwear', time:'09:00', end:'09:15', category:'alimentacao', fixed:true, nextAction:'Registre o que comeu e tente reforçar além de pão com café.' },
         { id:`routine_lunch_${dateString}`, title:'Almoço', time:'12:15', end:'13:15', category:'alimentacao', fixed:true, nextAction:'Registre o prato como leve, normal ou reforçado.' },
         { id:`routine_snack_${dateString}`, title:'Lanche da tarde', time:'15:30', end:'15:45', category:'alimentacao', fixed:true, nextAction:'Escolha um lanche disponível e registre.' }
@@ -269,12 +283,84 @@
 
   function currentAndNext() {
     const date = todayKey();
-    const items = dayItems(date).filter(i=>!i.done && !['cancelada'].includes(i.status));
+    const items = dayItems(date).filter(i=>!i.done && !i.background && !['cancelada','pausada','bloqueada','engavetada'].includes(i.status));
     const now = nowMinutes();
-    let current = items.find(i => minutesOf(i.time) <= now && minutesOf(i.end || i.time)+20 >= now);
+    const fixedNow = items.find(i => i.type==='routine' && minutesOf(i.time) <= now && minutesOf(i.end || i.time)+20 >= now);
+    const activeTask = items.find(i => i.type==='task' && i.status==='em-andamento');
+    const timedTask = items.find(i => i.type==='task' && minutesOf(i.time) <= now && minutesOf(i.time)+20 >= now);
+    const overdueTasks = items.filter(i=>i.type==='task' && minutesOf(i.time)<now)
+      .sort((a,b)=>(b.importance+b.urgency)-(a.importance+a.urgency) || minutesOf(a.time)-minutesOf(b.time));
+    let current = fixedNow || activeTask || timedTask || overdueTasks[0];
     if (!current) current = items.find(i => minutesOf(i.time) >= now) || items[0];
     const idx = items.findIndex(i=>i.id===current?.id);
     return { current, next: idx>=0 ? items.slice(idx+1,idx+4) : items.slice(0,3) };
+  }
+
+
+  function focusSecondsLeft(session=data.focusSession) {
+    if (!session) return 0;
+    const stored = Math.max(0, Number(session.remainingSeconds ?? session.durationSeconds ?? 0));
+    if (!session.running || !session.startedAt) return stored;
+    return Math.max(0, stored - Math.floor((Date.now()-session.startedAt)/1000));
+  }
+
+  function focusItem(session=data.focusSession) {
+    if (!session) return null;
+    if (session.type==='task') return data.tasks.find(t=>t.id===session.id) || session.itemSnapshot || null;
+    return dayItems(session.date||todayKey()).find(i=>i.id===session.id) || session.itemSnapshot || null;
+  }
+
+  function focusClockText(seconds=focusSecondsLeft()) {
+    const safe=Math.max(0,Math.floor(seconds));
+    return `${pad(Math.floor(safe/60))}:${pad(safe%60)}`;
+  }
+
+  function stopFocusSession({clear=false}={}) {
+    if (!data.focusSession) return;
+    if (clear) data.focusSession=null;
+    else {
+      data.focusSession.remainingSeconds=focusSecondsLeft();
+      data.focusSession.running=false;
+      data.focusSession.startedAt=null;
+    }
+    saveData();
+  }
+
+  function renderFocusDock() {
+    const session=data.focusSession;
+    if (!session) return '';
+    const item=focusItem(session);
+    if (!item) return '';
+    const seconds=focusSecondsLeft(session);
+    const state=seconds<=0?'Tempo encerrado':session.running?'Foco em andamento':'Foco pausado';
+    return `<div class="focus-dock" data-action="open-active-focus" role="button" tabindex="0" aria-label="Abrir foco atual">
+      <div class="focus-dock-main"><span class="focus-pulse ${session.running&&seconds>0?'active':''}"></span><div><small>${state}</small><strong>${escapeHTML(item.title)}</strong></div></div>
+      <div class="focus-dock-time" data-focus-dock-clock>${focusClockText(seconds)}</div>
+    </div>`;
+  }
+
+  function trendwearTasksFor(date=todayKey()) {
+    return data.tasks.filter(t=>t.category==='trendwear' && t.date===date && !['concluida','cancelada'].includes(t.status))
+      .sort((a,b)=>(b.importance+b.urgency)-(a.importance+a.urgency) || minutesOf(a.time)-minutesOf(b.time));
+  }
+
+  function trendwearShiftFor(date=todayKey()) {
+    return routineItemsFor(date).find(i=>i.id===`routine_work_${date}`);
+  }
+
+  function renderTrendwearShiftCard() {
+    const date=todayKey();
+    const shift=trendwearShiftFor(date);
+    if (!shift) return '';
+    const pending=trendwearTasksFor(date);
+    const running=pending.filter(t=>t.status==='em-andamento').length;
+    return `<div class="card trendwear-shift">
+      <div class="trendwear-shift-head"><div><div class="eyebrow">Expediente contínuo</div><h2>Trendwear · ${shift.time}–${shift.end}</h2><p>O expediente não é uma tarefa gigante. Ele contém pequenas pendências executadas ao longo do dia.</p></div><span class="chip ${pending.length?'warn':'good'}">${pending.length} pendência${pending.length===1?'':'s'}</span></div>
+      ${running?`<div class="notice" style="margin:10px 0">${running} tarefa${running===1?' está':'s estão'} em andamento agora.</div>`:''}
+      <form id="trendwear-quick-form" class="capture trendwear-capture"><input name="title" autocomplete="off" placeholder="Ex.: responder cliente João"><button aria-label="Adicionar pendência">＋</button></form>
+      <div class="trendwear-mini-list">${pending.slice(0,3).map(t=>`<button class="trendwear-mini" data-open-item="${t.id}" data-type="task"><span>${escapeHTML(t.title)}</span><small>${t.duration} min · ${statusLabel(t.status)}</small></button>`).join('') || '<div class="metric-sub">Nenhuma pendência cadastrada para hoje.</div>'}</div>
+      <button class="btn soft full" data-action="open-trendwear-board" style="margin-top:10px">Revisar todas as pendências</button>
+    </div>`;
   }
 
   function dailyWater(date=todayKey()) { return sum(data.water.filter(w=>w.date===date), w=>w.amount); }
@@ -299,6 +385,7 @@
           <div class="desktop-foot">Cérebro auxiliar pessoal<br>Dados salvos neste aparelho.</div>
         </aside>
         <main class="main-content">${content}</main>
+        ${renderFocusDock()}
         <nav class="bottom-nav" aria-label="Navegação principal">
           ${nav.map(([v,i,l])=>`<button data-nav="${v}" class="nav-btn ${active===v?'active':''} ${v==='add'?'add-main':''}"><span class="nav-icon">${i}</span><span>${l}</span></button>`).join('')}
         </nav>
@@ -377,7 +464,7 @@
         <div class="next-action"><strong>Faça primeiro</strong>${escapeHTML(current.nextAction || 'Abra a tarefa e execute o menor passo possível.')}</div>
         <div class="chip-row"><span class="chip">🕒 ${current.time || 'Flexível'}</span><span class="chip">⏱ ${current.duration || 15} min</span>${current.deadline?`<span class="chip">Prazo ${formatDate(current.deadline)}</span>`:''}</div>
         <div class="action-grid">
-          <button class="btn primary" data-action="start-item" data-id="${current.id}" data-type="${current.type}">▶ Começar</button>
+          ${current.special==='trendwear-review'?`<button class="btn primary" data-action="open-trendwear-board">☰ Abrir pendências</button>`:`<button class="btn primary" data-action="start-item" data-id="${current.id}" data-type="${current.type}">▶ Começar</button>`}
           <button class="btn good" data-action="complete-item" data-id="${current.id}" data-type="${current.type}">✓ Concluir</button>
           <button class="btn" data-action="pause-item" data-id="${current.id}" data-type="${current.type}">Ⅱ Pausar</button>
           <button class="btn soft" data-action="help-item" data-id="${current.id}" data-type="${current.type}">Preciso de ajuda</button>
@@ -413,6 +500,7 @@
         <div class="dashboard-columns">
           <div>
             ${currentCard}
+            ${renderTrendwearShiftCard()}
             <div class="dashboard-grid">
               <div class="metric-card">
                 <h3>💧 Água</h3><div class="metric-number">${(water/1000).toFixed(water%1000?2:1)} L</div><div class="metric-sub">Meta: ${(data.profile.waterTarget/1000).toFixed(1)} L</div>
@@ -443,11 +531,11 @@
     let body = '';
     if (mode === 'dia') {
       const items = dayItems(selected);
-      body = `<div class="timeline">${items.map(i=>`<div class="timeline-item"><div class="timeline-time">${i.time}</div><div class="timeline-event ${i.type==='routine'?'fixed':'task'} ${i.category==='alimentacao'?'meal':''} ${i.done?'done':''}" data-open-item="${i.id}" data-type="${i.type}"><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label || 'Outros'}${i.end?` · até ${i.end}`:''}</p></div></div>`).join('')}</div>`;
+      body = `<div class="timeline">${items.map(i=>`<div class="timeline-item"><div class="timeline-time">${i.time}</div><div class="timeline-event ${i.type==='routine'?'fixed':'task'} ${i.background?'background':''} ${i.category==='alimentacao'?'meal':''} ${i.done?'done':''}" data-open-item="${i.id}" data-type="${i.type}"><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label || 'Outros'}${i.background?' · contexto contínuo':''}${i.end?` · até ${i.end}`:''}</p></div></div>`).join('')}</div>`;
     } else if (mode === 'semana') {
       const start = getWeekStart(selectedDate);
       const days = Array.from({length:7},(_,i)=>addDays(start,i));
-      body = `<div class="week-grid">${days.map(d=>{const key=localDate(d); const count=dayItems(key).filter(x=>!x.done).length; return `<button class="day-cell ${key===selected?'active':''}" data-agenda-date="${key}"><strong>${['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'][(d.getDay()+6)%7]}</strong><span>${pad(d.getDate())}/${pad(d.getMonth()+1)}</span><div class="count">${count}</div></button>`}).join('')}</div><div class="section-title"><h2>${DAY_NAMES[selectedDate.getDay()]}</h2></div>${dayItems(selected).slice(0,8).map(i=>`<div class="task-row" data-open-item="${i.id}" data-type="${i.type}"><div class="time">${i.time}</div><div><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label||''}</p></div><span>${i.done?'✓':'›'}</span></div>`).join('')}`;
+      body = `<div class="week-grid">${days.map(d=>{const key=localDate(d); const count=dayItems(key).filter(x=>!x.done&&!x.background).length; return `<button class="day-cell ${key===selected?'active':''}" data-agenda-date="${key}"><strong>${['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'][(d.getDay()+6)%7]}</strong><span>${pad(d.getDate())}/${pad(d.getMonth()+1)}</span><div class="count">${count}</div></button>`}).join('')}</div><div class="section-title"><h2>${DAY_NAMES[selectedDate.getDay()]}</h2></div>${dayItems(selected).slice(0,8).map(i=>`<div class="task-row" data-open-item="${i.id}" data-type="${i.type}"><div class="time">${i.time}</div><div><h3>${escapeHTML(i.title)}</h3><p>${CATEGORY_META[i.category]?.label||''}</p></div><span>${i.done?'✓':'›'}</span></div>`).join('')}`;
     } else {
       const year=selectedDate.getFullYear(), month=selectedDate.getMonth();
       const first=new Date(year,month,1), last=new Date(year,month+1,0);
@@ -678,6 +766,7 @@
     document.getElementById('app').innerHTML=html;
     lastRender=Date.now();
     renderModal();
+    updateFocusUI();
   }
 
   function showToast(message, timeout=2600) {
@@ -715,7 +804,11 @@
       content=`<div class="task-meta">${categoryChip(t.category)}<span class="chip">${statusLabel(t.status)}</span></div><h2 style="margin-top:12px">${escapeHTML(t.title)}</h2><p>${escapeHTML(t.description||'Sem descrição adicional.')}</p><div class="next-action"><strong>Próximo passo</strong>${escapeHTML(t.nextAction||'Defina a menor ação possível.')}</div><div class="chip-row"><span class="chip">${t.date?formatDate(t.date):'Sem data'} · ${t.time||'flexível'}</span><span class="chip">Importância ${t.importance}/5</span><span class="chip">${t.duration} min</span>${t.moneyRequired?`<span class="chip warn">Depende de ${formatMoney(t.moneyRequired)}</span>`:''}</div><div class="modal-actions"><button class="btn good" data-action="complete-item" data-id="${t.id}" data-type="task">✓ Concluir</button><button class="btn primary" data-action="start-item" data-id="${t.id}" data-type="task">▶ Iniciar foco</button><button class="btn" data-action="reschedule-item" data-id="${t.id}">↻ Reagendar</button><button class="btn" data-action="pause-item" data-id="${t.id}" data-type="task">Ⅱ Pausar</button><button class="btn soft" data-action="help-item" data-id="${t.id}" data-type="task">Preciso de ajuda</button><button class="btn ghost" data-action="edit-task" data-id="${t.id}">Editar</button><button class="btn warn" data-action="delete-task" data-id="${t.id}">Excluir</button></div>`;
     } else if (type==='routine') {
       const r=dayItems(payload.date||todayKey()).find(x=>x.id===payload.id); if(!r)return closeModal();
-      content=`${categoryChip(r.category)}<h2 style="margin-top:12px">${escapeHTML(r.title)}</h2><p>Atividade recorrente da sua rotina-base.</p><div class="next-action"><strong>Faça primeiro</strong>${escapeHTML(r.nextAction)}</div><div class="chip-row"><span class="chip">${r.time}–${r.end}</span><span class="chip">${r.duration} min</span></div><div class="modal-actions"><button class="btn good" data-action="complete-item" data-id="${r.id}" data-type="routine">✓ Marcar concluída</button><button class="btn primary" data-action="start-item" data-id="${r.id}" data-type="routine">▶ Iniciar</button></div>`;
+      if (r.background) {
+        content=`${categoryChip(r.category)}<h2 style="margin-top:12px">${escapeHTML(r.title)}</h2><p>Este é um bloco de contexto do dia, não uma tarefa de várias horas para cronometrar ou concluir.</p><div class="next-action"><strong>Como usar</strong>${escapeHTML(r.nextAction)}</div><div class="chip-row"><span class="chip">${r.time}–${r.end}</span><span class="chip primary">Expediente contínuo</span></div><div class="modal-actions"><button class="btn primary" data-action="open-trendwear-board">Abrir pendências da Trendwear</button></div>`;
+      } else {
+        content=`${categoryChip(r.category)}<h2 style="margin-top:12px">${escapeHTML(r.title)}</h2><p>Atividade recorrente da sua rotina-base.</p><div class="next-action"><strong>Faça primeiro</strong>${escapeHTML(r.nextAction)}</div><div class="chip-row"><span class="chip">${r.time}–${r.end}</span><span class="chip">${r.duration} min</span></div><div class="modal-actions"><button class="btn good" data-action="complete-item" data-id="${r.id}" data-type="routine">✓ Marcar concluída</button>${r.special==='trendwear-review'?`<button class="btn primary" data-action="open-trendwear-board">☰ Abrir pendências</button>`:`<button class="btn primary" data-action="start-item" data-id="${r.id}" data-type="routine">▶ Iniciar</button>`}</div>`;
+      }
     } else if (type==='reschedule') {
       const t=data.tasks.find(x=>x.id===payload.id); if(!t)return closeModal();
       const second=t.reschedules>=1;
@@ -727,8 +820,15 @@
       const item=payload.type==='task'?data.tasks.find(x=>x.id===payload.id):dayItems(todayKey()).find(x=>x.id===payload.id);
       content=`<h2>O que está acontecendo agora?</h2><p>Escolha o motivo mais próximo. O aplicativo montará um pedido de ajuda completo.</p><form id="help-form" class="form-grid"><input type="hidden" name="id" value="${payload.id}"><input type="hidden" name="type" value="${payload.type}"><div class="field"><label>Estou travado porque...</label><select name="reason"><option>Não sei por onde começar</option><option>A tarefa parece grande demais</option><option>Estou cansado</option><option>Estou ansioso</option><option>Estou distraído</option><option>Não tenho as informações necessárias</option><option>Não tenho dinheiro para continuar</option><option>Não quero fazer esta tarefa</option></select></div><div class="field"><label>Tempo disponível agora</label><select name="available"><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30" selected>30 minutos</option><option value="60">1 hora</option></select></div><button class="btn primary full">Copiar contexto e abrir ChatGPT</button></form><button class="btn soft full" data-action="five-minute" data-id="${item?.id}" style="margin-top:8px">Só começar por 5 minutos</button>`;
     } else if (type==='focus') {
-      const item=payload.item; const method=payload.method||suggestFocusMethod(item); const duration=method==='five'?5:item.duration||25;
-      content=`<div class="eyebrow">Modo de foco</div><h2>${escapeHTML(item.title)}</h2><p>${escapeHTML(item.nextAction||'Execute o primeiro passo concreto.')}</p><div id="focus-clock" data-seconds="${duration*60}" style="font-size:3.2rem;font-weight:950;text-align:center;letter-spacing:-.06em;margin:22px 0">${pad(duration)}:00</div><div class="chip-row" style="justify-content:center"><span class="chip">Método: ${method==='five'?'5 minutos':method==='pomodoro'?'Pomodoro':method==='countdown'?'Contagem regressiva':'Cronômetro livre'}</span></div><div class="modal-actions"><button class="btn primary" data-focus-toggle>▶ Iniciar</button><button class="btn good" data-action="complete-item" data-id="${item.id}" data-type="${item.type}">✓ Concluir</button><button class="btn" data-close-modal>Pausar e fechar</button></div>`;
+      const session=data.focusSession;
+      if(!session) return closeModal();
+      const item=focusItem(session); if(!item)return closeModal();
+      const seconds=focusSecondsLeft(session);
+      const method=session.method;
+      content=`<div class="eyebrow">Modo de foco persistente</div><h2>${escapeHTML(item.title)}</h2><p>${escapeHTML(item.nextAction||'Execute o primeiro passo concreto.')}</p><div id="focus-clock" style="font-size:3.2rem;font-weight:950;text-align:center;letter-spacing:-.06em;margin:22px 0">${focusClockText(seconds)}</div><div class="chip-row" style="justify-content:center"><span class="chip">Método: ${method==='five'?'5 minutos':method==='pomodoro'?'Pomodoro':method==='countdown'?'Contagem regressiva':'Cronômetro livre'}</span><span class="chip ${session.running?'good':'warn'}" data-focus-state>${seconds<=0?'Encerrado':session.running?'Rodando mesmo com a janela fechada':'Pausado'}</span></div><div class="modal-actions"><button class="btn primary" data-focus-toggle>${session.running?'Ⅱ Pausar':'▶ Continuar'}</button><button class="btn good" data-action="complete-item" data-id="${item.id}" data-type="${session.type}">✓ Concluir</button><button class="btn" data-close-modal data-focus-close>${session.running?'Fechar e continuar':'Fechar'}</button><button class="btn ghost" data-action="cancel-focus">Encerrar cronômetro</button></div>`;
+    } else if (type==='trendwear-board') {
+      const tasks=trendwearTasksFor(todayKey());
+      content=`<div class="eyebrow">Expediente Trendwear</div><h2>Pendências pequenas do dia</h2><p>Cadastre tudo que aparecer. Depois execute uma por vez. O expediente inteiro não precisa ser marcado como uma tarefa.</p><form id="trendwear-task-form" class="form-grid"><div class="field"><label>Nova pendência</label><input name="title" placeholder="Ex.: revisar orçamento do cliente João" required autofocus></div><div class="form-grid two"><div class="field"><label>Duração</label><select name="duration"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option><option value="25">25 min</option><option value="45">45 min</option></select></div><div class="field"><label>Importância</label><select name="importance"><option value="3">3 · Normal</option><option value="4" selected>4 · Alta</option><option value="5">5 · Crítica</option></select></div></div><div class="field"><label>Primeiro passo</label><input name="nextAction" placeholder="Ex.: abrir a conversa e conferir o pedido"></div><button class="btn primary full">Adicionar pendência</button></form><div class="section-title"><h2>Pendências de hoje</h2><span class="chip">${tasks.length}</span></div><div class="list">${tasks.length?tasks.map(t=>`<div class="list-item"><div data-open-item="${t.id}" data-type="task" style="flex:1;cursor:pointer"><h3>${escapeHTML(t.title)}</h3><p>${t.duration} min · ${statusLabel(t.status)} · importância ${t.importance}/5</p></div><div class="list-actions"><button class="small-icon-btn" data-action="start-item" data-id="${t.id}" data-type="task" aria-label="Iniciar">▶</button><button class="small-icon-btn" data-action="complete-item" data-id="${t.id}" data-type="task" aria-label="Concluir">✓</button></div></div>`).join(''):`<div class="empty">Nenhuma pendência cadastrada. Liste as coisas que apareceram hoje, mesmo que sejam pequenas.</div>`}</div>`;
     } else if (type==='energy') {
       const suggestion=getEnergySuggestion(data.settings.activeEnergy);
       content=`<h2>Uma ação compatível com sua energia</h2><p>Você marcou energia ${data.settings.activeEnergy}.</p>${suggestion?`<div class="next-action"><strong>Sugestão</strong>${escapeHTML(suggestion.title)}</div><p>${escapeHTML(suggestion.nextAction||'Comece pelo menor passo.')}</p><div class="modal-actions"><button class="btn primary" data-action="start-item" data-id="${suggestion.id}" data-type="task">Começar</button><button class="btn" data-open-item="${suggestion.id}" data-type="task">Ver detalhes</button></div>`:`<div class="empty">Não encontrei uma tarefa compatível. Considere beber água, comer algo ou fazer cinco minutos de organização.</div>`}`;
@@ -770,6 +870,7 @@
       t.status='concluida'; t.completedAt=Date.now(); importance=t.importance||3; title=t.title;
       saveData();
     }
+    if (data.focusSession && data.focusSession.id===id && data.focusSession.type===type) data.focusSession=null;
     const xp=10+importance*5+(type==='task'?(data.tasks.find(x=>x.id===id)?.reschedules||0)*10:0);
     data.gamification.xp+=xp; data.gamification.stamps+=1;
     const date=todayKey(); data.gamification.daily[date]=(data.gamification.daily[date]||0)+1;
@@ -816,13 +917,28 @@
 
   function startFocus(id,type,method=null) {
     const item=type==='task'?data.tasks.find(x=>x.id===id):dayItems(todayKey()).find(x=>x.id===id); if(!item)return;
-    if(type==='task') { item.status='em-andamento'; saveData(); }
-    openModal('focus',{item:{...item,type},method});
+    if(item.background) { openModal('trendwear-board'); return; }
+    if(item.special==='trendwear-review') { openModal('trendwear-board'); return; }
+    const chosenMethod=method||suggestFocusMethod(item);
+    const duration=chosenMethod==='five'?5:(item.duration||25);
+    const existing=data.focusSession;
+    if(existing && (existing.id!==id || existing.type!==type) && focusSecondsLeft(existing)>0) {
+      const oldItem=focusItem(existing);
+      if(!confirm(`Já existe um foco em ${oldItem?.title||'outra tarefa'}. Encerrar esse cronômetro e iniciar o novo?`)) return;
+    }
+    if(!existing || existing.id!==id || existing.type!==type || focusSecondsLeft(existing)<=0) {
+      data.focusSession={id,type,date:todayKey(),method:chosenMethod,durationSeconds:duration*60,remainingSeconds:duration*60,running:false,startedAt:null,finishedNotified:false,itemSnapshot:{...item,type}};
+    }
+    if(type==='task') item.status='em-andamento';
+    saveData();
+    render();
+    openModal('focus');
   }
 
   function pauseItem(id,type) {
     if(type==='routine') { showToast('A rotina fixa não desaparece. Você pode concluí-la depois.'); closeModal(); return; }
     const t=data.tasks.find(x=>x.id===id); if(!t)return;
+    if(data.focusSession?.id===id && data.focusSession?.type===type) data.focusSession=null;
     t.pauses=(t.pauses||0)+1; t.status=t.pauses>=3?'engavetada':'pausada'; saveData(); closeModal(); render(); showToast(t.status==='engavetada'?'Esta tarefa entrou em Engavetadas para continuar visível.':'Tarefa pausada e mantida na área especial.');
   }
 
@@ -890,6 +1006,9 @@
         case 'log-workout': openModal('workout'); break;
         case 'complete-item': completeItem(id,type); break;
         case 'start-item': startFocus(id,type); break;
+        case 'open-active-focus': if(data.focusSession)openModal('focus'); break;
+        case 'open-trendwear-board': openModal('trendwear-board'); break;
+        case 'cancel-focus': if(confirm('Encerrar este cronômetro? A tarefa continuará disponível.')){data.focusSession=null;saveData();closeModal();render();} break;
         case 'pause-item': pauseItem(id,type); break;
         case 'help-item': openModal('help',{id,type}); break;
         case 'reschedule-item': openModal('reschedule',{id}); break;
@@ -941,6 +1060,13 @@
     if(formId==='quick-capture'){
       const parsed=parseQuickTask(obj.text); createTask(parsed); form.reset(); showToast(`Tarefa criada para ${formatDate(parsed.date)} às ${parsed.time}.`); render(); return;
     }
+    if(formId==='trendwear-quick-form'||formId==='trendwear-task-form'){
+      const now=new Date();
+      createTask({title:obj.title,description:'Pendência operacional da Trendwear.',category:'trendwear',projectId:'trendwear',date:todayKey(),time:`${pad(now.getHours())}:${pad(now.getMinutes())}`,deadline:todayKey(),importance:Number(obj.importance||4),urgency:Number(obj.importance||4),energy:'media',duration:Number(obj.duration||10),nextAction:obj.nextAction||'Abrir o contexto e executar o primeiro passo concreto.'});
+      showToast('Pendência da Trendwear adicionada para hoje.');
+      if(formId==='trendwear-task-form') openModal('trendwear-board'); else render();
+      return;
+    }
     if(formId==='meal-form'){
       data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time,name:obj.name,calories:Number(obj.calories),protein:Number(obj.protein||0)});saveData();closeModal();render();showToast('Refeição registrada.');return;
     }
@@ -985,12 +1111,40 @@
     }
   });
 
-  let focusTimer=null, focusRunning=false;
   function toggleFocusClock(button) {
-    const clock=document.getElementById('focus-clock');if(!clock)return;
-    if(focusRunning){clearInterval(focusTimer);focusRunning=false;button.textContent='▶ Continuar';return;}
-    focusRunning=true;button.textContent='Ⅱ Pausar';
-    focusTimer=setInterval(()=>{let seconds=Number(clock.dataset.seconds);if(seconds<=0){clearInterval(focusTimer);focusRunning=false;button.textContent='Tempo concluído';playCompletionSound();showToast('Bloco de foco encerrado. Decida concluir ou continuar.');return;}seconds--;clock.dataset.seconds=seconds;clock.textContent=`${pad(Math.floor(seconds/60))}:${pad(seconds%60)}`;},1000);
+    const session=data.focusSession;if(!session)return;
+    const left=focusSecondsLeft(session);
+    if(session.running){
+      session.remainingSeconds=left;
+      session.running=false;
+      session.startedAt=null;
+      button.textContent='▶ Continuar';
+    } else if(left>0) {
+      session.remainingSeconds=left;
+      session.running=true;
+      session.startedAt=Date.now();
+      session.finishedNotified=false;
+      button.textContent='Ⅱ Pausar';
+    }
+    saveData();
+    updateFocusUI();
+  }
+
+  function updateFocusUI() {
+    const session=data.focusSession;
+    if(!session)return;
+    const seconds=focusSecondsLeft(session);
+    document.querySelectorAll('#focus-clock,[data-focus-dock-clock]').forEach(el=>el.textContent=focusClockText(seconds));
+    const state=document.querySelector('[data-focus-state]');
+    if(state) state.textContent=seconds<=0?'Encerrado':session.running?'Rodando mesmo com a janela fechada':'Pausado';
+    document.querySelectorAll('[data-focus-close]').forEach(b=>b.textContent=session.running&&seconds>0?'Fechar e continuar':'Fechar');
+    document.querySelectorAll('.focus-pulse').forEach(p=>p.classList.toggle('active',Boolean(session.running&&seconds>0)));
+    if(seconds<=0 && session.running){
+      session.remainingSeconds=0;session.running=false;session.startedAt=null;
+      if(!session.finishedNotified){session.finishedNotified=true;playCompletionSound();showToast('Bloco de foco encerrado. Decida concluir ou continuar.');}
+      saveData();
+      document.querySelectorAll('[data-focus-toggle]').forEach(b=>b.textContent='Tempo concluído');
+    }
   }
 
   window.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastRender>60000)render();});
@@ -999,6 +1153,7 @@
 
   if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn));
   setInterval(checkNotifications,60000);
+  setInterval(updateFocusUI,1000);
 
   const params=new URLSearchParams(location.search);
   if(params.get('action')==='water'&&data.profile.configured){setTimeout(()=>addWater(),500);}
