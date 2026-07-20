@@ -1,4 +1,4 @@
-/* ROTINA — aplicativo pessoal local-first. Sem dependências externas. */
+/* ROTINA — aplicativo pessoal local-first. A pesquisa nutricional pode consultar o Open Food Facts. */
 (() => {
   'use strict';
 
@@ -33,6 +33,49 @@
     { ref:'Lamentações 3:22-23', verse:'As misericórdias do Senhor se renovam a cada manhã; grande é a Sua fidelidade.', reflection:'Um dia difícil não encerra sua história. A manhã oferece recomeço, correção e continuidade.', prayer:'Senhor, obrigado porque Tua misericórdia se renova. Ajuda-me a recomeçar sem culpa e a caminhar com constância.' }
   ];
 
+
+
+  const COMMON_FOODS = [
+    {id:'local_arroz_branco',name:'Arroz branco cozido',brand:'Base local',kcal:128,protein:2.5,carbs:28.1,fat:0.2,source:'local'},
+    {id:'local_arroz_integral',name:'Arroz integral cozido',brand:'Base local',kcal:124,protein:2.6,carbs:25.8,fat:1.0,source:'local'},
+    {id:'local_feijao_carioca',name:'Feijão carioca cozido',brand:'Base local',kcal:76,protein:4.8,carbs:13.6,fat:0.5,source:'local'},
+    {id:'local_feijao_preto',name:'Feijão preto cozido',brand:'Base local',kcal:77,protein:4.5,carbs:14.0,fat:0.5,source:'local'},
+    {id:'local_frango_peito',name:'Peito de frango grelhado',brand:'Base local',kcal:159,protein:32.0,carbs:0,fat:2.5,source:'local'},
+    {id:'local_frango_coxa',name:'Coxa de frango assada com pele',brand:'Base local',kcal:215,protein:27.0,carbs:0,fat:11.0,source:'local'},
+    {id:'local_patinho',name:'Patinho bovino grelhado',brand:'Base local',kcal:219,protein:35.9,carbs:0,fat:7.3,source:'local'},
+    {id:'local_carne_moida',name:'Carne moída bovina refogada',brand:'Base local',kcal:212,protein:26.0,carbs:0,fat:12.0,source:'local'},
+    {id:'local_ovo',name:'Ovo de galinha inteiro cozido',brand:'Base local',kcal:146,protein:13.3,carbs:0.6,fat:9.5,source:'local'},
+    {id:'local_pao_frances',name:'Pão francês',brand:'Base local',kcal:300,protein:8.0,carbs:58.6,fat:3.1,source:'local'},
+    {id:'local_pao_forma',name:'Pão de forma tradicional',brand:'Base local',kcal:253,protein:9.4,carbs:49.0,fat:3.3,source:'local'},
+    {id:'local_leite_integral',name:'Leite integral',brand:'Base local',kcal:61,protein:3.2,carbs:4.8,fat:3.3,source:'local'},
+    {id:'local_leite_desnatado',name:'Leite desnatado',brand:'Base local',kcal:35,protein:3.4,carbs:5.0,fat:0.2,source:'local'},
+    {id:'local_banana',name:'Banana prata',brand:'Base local',kcal:98,protein:1.3,carbs:26.0,fat:0.1,source:'local'},
+    {id:'local_maca',name:'Maçã com casca',brand:'Base local',kcal:56,protein:0.3,carbs:15.2,fat:0.1,source:'local'},
+    {id:'local_mamao',name:'Mamão papaia',brand:'Base local',kcal:40,protein:0.5,carbs:10.4,fat:0.1,source:'local'},
+    {id:'local_aveia',name:'Aveia em flocos',brand:'Base local',kcal:394,protein:13.9,carbs:66.6,fat:8.5,source:'local'},
+    {id:'local_pasta_amendoim',name:'Pasta de amendoim integral',brand:'Base local',kcal:588,protein:25.0,carbs:20.0,fat:50.0,source:'local'},
+    {id:'local_amendoim',name:'Amendoim torrado',brand:'Base local',kcal:606,protein:22.5,carbs:18.7,fat:54.0,source:'local'},
+    {id:'local_macarrao',name:'Macarrão cozido',brand:'Base local',kcal:157,protein:5.8,carbs:30.9,fat:0.9,source:'local'},
+    {id:'local_batata',name:'Batata inglesa cozida',brand:'Base local',kcal:87,protein:1.9,carbs:20.1,fat:0.1,source:'local'},
+    {id:'local_batata_doce',name:'Batata-doce cozida',brand:'Base local',kcal:76,protein:0.6,carbs:18.4,fat:0.1,source:'local'},
+    {id:'local_mandioca',name:'Mandioca cozida',brand:'Base local',kcal:125,protein:0.6,carbs:30.1,fat:0.3,source:'local'},
+    {id:'local_farofa',name:'Farofa pronta',brand:'Base local',kcal:406,protein:4.8,carbs:81.0,fat:8.0,source:'local'},
+    {id:'local_queijo_mussarela',name:'Queijo mussarela',brand:'Base local',kcal:300,protein:22.0,carbs:2.2,fat:22.0,source:'local'},
+    {id:'local_presunto',name:'Presunto cozido',brand:'Base local',kcal:145,protein:21.0,carbs:1.5,fat:6.0,source:'local'},
+    {id:'local_iogurte',name:'Iogurte natural integral',brand:'Base local',kcal:61,protein:3.5,carbs:4.7,fat:3.3,source:'local'},
+    {id:'local_whey',name:'Whey protein concentrado genérico',brand:'Base local',kcal:400,protein:80.0,carbs:8.0,fat:6.0,source:'local'},
+    {id:'local_azeite',name:'Azeite de oliva',brand:'Base local',kcal:884,protein:0,carbs:0,fat:100,source:'local'},
+    {id:'local_alface',name:'Alface crua',brand:'Base local',kcal:15,protein:1.4,carbs:2.9,fat:0.2,source:'local'},
+    {id:'local_tomate',name:'Tomate cru',brand:'Base local',kcal:18,protein:0.9,carbs:3.9,fat:0.2,source:'local'},
+    {id:'local_bolo',name:'Bolo simples',brand:'Estimativa genérica',kcal:350,protein:5.0,carbs:55.0,fat:13.0,source:'local'},
+    {id:'local_acucar',name:'Açúcar refinado',brand:'Base local',kcal:387,protein:0,carbs:100,fat:0,source:'local'},
+    {id:'local_cafe_acucar',name:'Café com açúcar',brand:'Estimativa genérica',kcal:35,protein:0.1,carbs:8.5,fat:0,source:'local'},
+    {id:'local_tapioca',name:'Tapioca preparada sem recheio',brand:'Base local',kcal:230,protein:0.2,carbs:56.0,fat:0.1,source:'local'},
+    {id:'local_cuscuz',name:'Cuscuz de milho cozido',brand:'Base local',kcal:112,protein:2.2,carbs:25.3,fat:0.7,source:'local'},
+    {id:'local_granola',name:'Granola tradicional',brand:'Estimativa genérica',kcal:450,protein:10.0,carbs:68.0,fat:16.0,source:'local'},
+    {id:'local_abacate',name:'Abacate',brand:'Base local',kcal:160,protein:2.0,carbs:8.5,fat:14.7,source:'local'}
+  ];
+
   const uid = (prefix='id') => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2,8)}`;
   const pad = n => String(n).padStart(2,'0');
   const localDate = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}`;
@@ -58,7 +101,7 @@
     const today = todayKey();
     const tomorrow = localDate(addDays(new Date(),1));
     return {
-      version: 2,
+      version: 3,
       profile: {
         configured: false,
         name: 'Luan',
@@ -87,6 +130,7 @@
       ],
       routineDone: {},
       meals: [],
+      recentFoods: [],
       water: [],
       weights: [],
       workouts: [],
@@ -160,7 +204,7 @@
       const merged = {
         ...defaults,
         ...parsed,
-        version: 2,
+        version: 3,
         profile:{...defaults.profile,...parsed.profile},
         settings:{...defaults.settings,...parsed.settings},
         focusSession: parsed.focusSession || null
@@ -168,6 +212,7 @@
       if ((parsed.version||1) < 2) {
         merged.tasks = merged.tasks.filter(t => !(t.title==='Revisar pendências prioritárias da Trendwear' && t.status!=='concluida'));
       }
+      if (!Array.isArray(merged.recentFoods)) merged.recentFoods=[];
       return merged;
     } catch (error) {
       console.error(error);
@@ -181,6 +226,9 @@
   let pinBuffer = '';
   let onboardingStep = 1;
   let lastRender = 0;
+  let mealBuilder = null;
+  let foodSearchTimer = null;
+  let foodSearchAbort = null;
 
   function saveData() {
     data.profile.lastActive = Date.now();
@@ -370,6 +418,160 @@
     const routineCount = Object.values(data.routineDone[date]||{}).filter(Boolean).length;
     return taskCount + routineCount;
   }
+
+
+  const normalizeFoodText = value => String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  const round1 = value => Math.round(Number(value||0)*10)/10;
+  const foodForGrams = (food, grams) => {
+    const factor=Math.max(0,Number(grams||0))/100;
+    return {calories:round1(food.kcal*factor),protein:round1(food.protein*factor),carbs:round1(food.carbs*factor),fat:round1(food.fat*factor)};
+  };
+  const mealBuilderTotals = () => (mealBuilder?.items||[]).reduce((acc,item)=>({
+    calories:round1(acc.calories+Number(item.calories||0)),
+    protein:round1(acc.protein+Number(item.protein||0)),
+    carbs:round1(acc.carbs+Number(item.carbs||0)),
+    fat:round1(acc.fat+Number(item.fat||0))
+  }),{calories:0,protein:0,carbs:0,fat:0});
+
+  function defaultMealName() {
+    const hour=new Date().getHours();
+    if(hour<8)return 'Refeição antes de sair';
+    if(hour<11)return 'Café da manhã';
+    if(hour<14)return 'Almoço';
+    if(hour<18)return 'Lanche da tarde';
+    if(hour<21)return 'Jantar';
+    return 'Ceia';
+  }
+
+  function resetMealBuilder() {
+    mealBuilder={name:defaultMealName(),time:`${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`,query:'',results:[],selected:null,grams:100,items:[],loading:false,error:'',manual:false};
+  }
+
+  function recentFoodCatalog() {
+    return (data.recentFoods||[]).map(f=>({...f,source:'recent'}));
+  }
+
+  function localFoodSearch(query) {
+    const q=normalizeFoodText(query);
+    if(q.length<2)return [];
+    const all=[...recentFoodCatalog(),...COMMON_FOODS];
+    const seen=new Set();
+    return all.filter(food=>{
+      const hay=normalizeFoodText(`${food.name} ${food.brand||''}`);
+      if(!hay.includes(q))return false;
+      const key=normalizeFoodText(`${food.name}_${food.brand||''}`);
+      if(seen.has(key))return false;
+      seen.add(key);return true;
+    }).sort((a,b)=>{
+      const an=normalizeFoodText(a.name),bn=normalizeFoodText(b.name);
+      const aStart=an.startsWith(q)?0:1,bStart=bn.startsWith(q)?0:1;
+      return aStart-bStart || (a.source==='recent'?-1:0) - (b.source==='recent'?-1:0) || an.localeCompare(bn);
+    }).slice(0,12);
+  }
+
+  function parseOpenFoodFactsProduct(product) {
+    const n=product?.nutriments||{};
+    let kcal=Number(n['energy-kcal_100g']);
+    if(!Number.isFinite(kcal)||kcal<=0){const kj=Number(n.energy_100g);kcal=Number.isFinite(kj)&&kj>0?kj/4.184:0;}
+    const name=String(product?.product_name_pt||product?.product_name||'').trim();
+    if(!name||!Number.isFinite(kcal)||kcal<=0)return null;
+    return {
+      id:`off_${product.code||uid('off')}`,
+      code:product.code||'',
+      name,
+      brand:String(product.brands||'Produto cadastrado').split(',')[0].trim(),
+      kcal:round1(kcal),
+      protein:round1(Number(n.proteins_100g)||0),
+      carbs:round1(Number(n.carbohydrates_100g)||0),
+      fat:round1(Number(n.fat_100g)||0),
+      image:product.image_front_small_url||'',
+      source:'openfoodfacts'
+    };
+  }
+
+  function foodResultHTML(food,index) {
+    const source=food.source==='openfoodfacts'?'Open Food Facts':food.source==='recent'?'Usado recentemente':'Base rápida';
+    return `<button type="button" class="food-result" data-food-result-index="${index}">
+      <div class="food-result-image">${food.image?`<img src="${escapeHTML(food.image)}" alt="">`:'🍽️'}</div>
+      <div class="food-result-main"><strong>${escapeHTML(food.name)}</strong><small>${escapeHTML(food.brand||source)} · ${source}</small><span>${round1(food.kcal)} kcal · P ${round1(food.protein)} g · C ${round1(food.carbs)} g · G ${round1(food.fat)} g por 100 g</span></div>
+    </button>`;
+  }
+
+  function foodSearchResultsHTML() {
+    if(!mealBuilder)return '';
+    if(normalizeFoodText(mealBuilder.query).length<2)return '<div class="food-search-hint">Digite pelo menos duas letras. Exemplos: arroz, pão, banana ou o nome de uma marca.</div>';
+    const list=mealBuilder.results||[];
+    return `${list.map(foodResultHTML).join('')}${mealBuilder.loading?'<div class="food-search-state">Pesquisando produtos e marcas…</div>':''}${mealBuilder.error?`<div class="food-search-state warn">${escapeHTML(mealBuilder.error)}</div>`:''}${!mealBuilder.loading&&!list.length?'<div class="food-search-state">Nenhum resultado. Use a inclusão manual abaixo.</div>':''}`;
+  }
+
+  function selectedFoodHTML() {
+    if(!mealBuilder?.selected)return '';
+    const food=mealBuilder.selected;
+    const calc=foodForGrams(food,mealBuilder.grams);
+    return `<div class="selected-food-card">
+      <div class="selected-food-title"><div><small>Selecionado</small><strong>${escapeHTML(food.name)}</strong><span>${escapeHTML(food.brand||'')}</span></div><button type="button" class="small-icon-btn" data-action="clear-selected-food">×</button></div>
+      <div class="field"><label>Quantidade em gramas</label><div class="grams-input"><input id="meal-food-grams" inputmode="decimal" type="number" min="1" step="1" value="${mealBuilder.grams}"><span>g</span></div></div>
+      <div class="nutrition-preview" id="meal-nutrition-preview">
+        <div><strong>${calc.calories}</strong><span>kcal</span></div><div><strong>${calc.protein}</strong><span>proteína</span></div><div><strong>${calc.carbs}</strong><span>carboidrato</span></div><div><strong>${calc.fat}</strong><span>gordura</span></div>
+      </div>
+      <button type="button" class="btn primary full" data-action="add-selected-food">Adicionar à refeição</button>
+    </div>`;
+  }
+
+  function mealItemsHTML() {
+    if(!mealBuilder)return '';
+    const totals=mealBuilderTotals();
+    return `<div class="meal-builder-items">
+      <div class="meal-builder-head"><h3>Itens desta refeição</h3><span>${mealBuilder.items.length}</span></div>
+      ${mealBuilder.items.length?mealBuilder.items.map((item,index)=>`<div class="meal-builder-item"><div><strong>${escapeHTML(item.name)}</strong><small>${item.grams} g · ${item.calories} kcal · ${item.protein} g proteína</small></div><button type="button" class="small-icon-btn" data-remove-meal-item="${index}">×</button></div>`).join(''):'<div class="food-search-hint">Adicione um ou mais alimentos. O total será calculado automaticamente.</div>'}
+      <div class="meal-total"><div><span>Total</span><strong>${totals.calories} kcal</strong></div><div><span>Proteína</span><strong>${totals.protein} g</strong></div><div><span>Carboidrato</span><strong>${totals.carbs} g</strong></div><div><span>Gordura</span><strong>${totals.fat} g</strong></div></div>
+    </div>`;
+  }
+
+  function updateFoodSearchResults() {
+    const el=document.getElementById('food-search-results');if(el)el.innerHTML=foodSearchResultsHTML();
+  }
+
+  function updateSelectedFoodPreview() {
+    const el=document.getElementById('meal-selected-food');if(el)el.innerHTML=selectedFoodHTML();
+  }
+
+  async function remoteFoodSearch(query) {
+    if(foodSearchAbort)foodSearchAbort.abort();
+    const controller=new AbortController();
+    foodSearchAbort=controller;
+    const requestedQuery=normalizeFoodText(query);
+    if(!mealBuilder)return;
+    mealBuilder.loading=true;mealBuilder.error='';updateFoodSearchResults();
+    try {
+      const params=new URLSearchParams({search_terms:query,search_simple:'1',action:'process',json:'1',page_size:'15',lc:'pt',cc:'br',fields:'code,product_name,product_name_pt,brands,nutriments,image_front_small_url'});
+      const response=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?${params.toString()}`,{signal:controller.signal,headers:{Accept:'application/json'}});
+      if(!response.ok)throw new Error('Falha na pesquisa');
+      const payload=await response.json();
+      if(!mealBuilder||normalizeFoodText(mealBuilder.query)!==requestedQuery)return;
+      const remote=(payload.products||[]).map(parseOpenFoodFactsProduct).filter(Boolean);
+      const existing=new Set(mealBuilder.results.map(f=>normalizeFoodText(`${f.name}_${f.brand||''}`)));
+      remote.forEach(food=>{const key=normalizeFoodText(`${food.name}_${food.brand||''}`);if(!existing.has(key)){mealBuilder.results.push(food);existing.add(key);}});
+    } catch(error) {
+      if(error.name!=='AbortError'&&mealBuilder&&normalizeFoodText(mealBuilder.query)===requestedQuery)mealBuilder.error=navigator.onLine?'Não consegui consultar a base online. Os alimentos locais continuam disponíveis.':'Sem internet. Pesquisando apenas na base local e nos itens recentes.';
+    } finally {
+      if(mealBuilder&&normalizeFoodText(mealBuilder.query)===requestedQuery){mealBuilder.loading=false;updateFoodSearchResults();}
+    }
+  }
+
+  function scheduleFoodSearch(query) {
+    if(!mealBuilder)return;
+    mealBuilder.query=query;mealBuilder.results=localFoodSearch(query);mealBuilder.error='';mealBuilder.loading=false;updateFoodSearchResults();
+    clearTimeout(foodSearchTimer);
+    if(normalizeFoodText(query).length>=2)foodSearchTimer=setTimeout(()=>remoteFoodSearch(query),500);
+  }
+
+  function rememberFood(food) {
+    const clean={id:food.id||uid('foodref'),code:food.code||'',name:food.name,brand:food.brand||'',kcal:Number(food.kcal||0),protein:Number(food.protein||0),carbs:Number(food.carbs||0),fat:Number(food.fat||0),image:food.image||'',source:food.source||'recent'};
+    const key=normalizeFoodText(`${clean.name}_${clean.brand}`);
+    data.recentFoods=[clean,...(data.recentFoods||[]).filter(f=>normalizeFoodText(`${f.name}_${f.brand}`)!==key)].slice(0,30);
+  }
+
 
   function renderShell(content, active=route) {
     const nav = [
@@ -634,7 +836,7 @@
       <div class="section-title"><h2>Sugestões com o que existe</h2><button data-nav="inventory">Editar estoque</button></div>
       ${suggestions.map(s=>`<div class="card-flat" style="margin-bottom:8px"><strong>${escapeHTML(s.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:.82rem">${escapeHTML(s.text)}</p><span class="chip ${s.warning?'warn':'good'}">${s.warning?'Atenção':'Possível agora'}</span></div>`).join('')}
       <div class="section-title"><h2>Refeições de hoje</h2></div>
-      <div class="list">${meals.length?meals.map(m=>`<div class="list-item"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal estimadas${m.protein?` · ${m.protein} g proteína`:''}</p></div><div class="list-actions"><button class="small-icon-btn" data-delete-meal="${m.id}">×</button></div></div>`).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
+      <div class="list">${meals.length?meals.map(m=>`<div class="list-item"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal${m.protein?` · P ${m.protein} g`:''}${m.carbs?` · C ${m.carbs} g`:''}${m.fat?` · G ${m.fat} g`:''}${m.items?.length?` · ${m.items.length} item${m.items.length===1?'':'s'}`:''}</p></div><div class="list-actions"><button class="small-icon-btn" data-delete-meal="${m.id}">×</button></div></div>`).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
       <div class="notice" style="margin-top:16px">A meta de 3.000 kcal foi definida por você. O aplicativo trabalha com estimativas e não substitui orientação nutricional.</div></section>`;
     return renderShell(page,'more');
   }
@@ -737,7 +939,7 @@
       <div class="card"><h2>Backup</h2><div class="action-grid"><button class="btn" data-action="export-data">Exportar arquivo</button><label class="btn" style="display:grid;place-items:center;cursor:pointer">Importar arquivo<input type="file" id="import-data" accept="application/json" hidden></label></div></div>
       <div class="card"><h2>Segurança</h2><button class="btn" data-action="change-pin">Alterar PIN</button><button class="btn ghost" data-action="lock-now" style="margin-left:6px">Bloquear agora</button></div>
       <div class="card danger-zone"><h2>Zona de cuidado</h2><p style="color:var(--muted)">Apagar dados remove tudo deste aparelho. Exporte um backup antes.</p><button class="btn warn" data-action="reset-app">Apagar todos os dados</button></div>
-      <p class="metric-sub" style="text-align:center">ROTINA v1.0 · despertador e QR Code desativados</p></section>`;
+      <p class="metric-sub" style="text-align:center">ROTINA v1.2 · busca nutricional automática</p></section>`;
     return renderShell(page,'more');
   }
 
@@ -775,8 +977,8 @@
     setTimeout(()=>{ if(root) root.innerHTML=''; },timeout);
   }
 
-  function closeModal() { modalState=null; renderModal(); }
-  function openModal(type,payload={}) { modalState={type,payload}; renderModal(); }
+  function closeModal() { if(modalState?.type==='meal'){mealBuilder=null;clearTimeout(foodSearchTimer);if(foodSearchAbort)foodSearchAbort.abort();} modalState=null; renderModal(); }
+  function openModal(type,payload={}) { if(type==='meal')resetMealBuilder(); modalState={type,payload}; renderModal(); }
 
   function renderModal() {
     const root=document.getElementById('modal-root');
@@ -784,7 +986,19 @@
     const {type,payload}=modalState;
     let content='';
     if (type==='meal') {
-      content=`<h2>Registrar refeição</h2><p>Use uma estimativa simples. Você pode corrigir depois.</p><form id="meal-form" class="form-grid"><div class="field"><label>O que você comeu?</label><input name="name" placeholder="Ex.: arroz, feijão, salada e carne" required></div><div class="form-grid two"><div class="field"><label>Calorias estimadas</label><input name="calories" type="number" min="0" value="500" required></div><div class="field"><label>Proteína aproximada</label><input name="protein" type="number" min="0" value="20"></div></div><div class="field"><label>Horário</label><input name="time" type="time" value="${pad(new Date().getHours())}:${pad(new Date().getMinutes())}"></div><button class="btn primary full">Salvar refeição</button></form>`;
+      if(!mealBuilder)resetMealBuilder();
+      content=`<h2>Registrar refeição</h2><p>Pesquise o alimento, selecione o resultado e informe os gramas. Calorias e macronutrientes serão calculados automaticamente.</p>
+      <form id="meal-form" class="form-grid meal-builder-form">
+        <div class="form-grid two"><div class="field"><label>Nome da refeição</label><input id="meal-name" name="name" value="${escapeHTML(mealBuilder.name)}" required></div><div class="field"><label>Horário</label><input id="meal-time" name="time" type="time" value="${mealBuilder.time}"></div></div>
+        <div class="field food-search-field"><label>Pesquisar alimento ou produto</label><input id="food-search-input" autocomplete="off" placeholder="Ex.: arroz branco, pão francês, leite…" value="${escapeHTML(mealBuilder.query)}"><small>Resultados comuns aparecem primeiro. Produtos de marcas são buscados online.</small></div>
+        <div id="food-search-results" class="food-search-results">${foodSearchResultsHTML()}</div>
+        <div id="meal-selected-food">${selectedFoodHTML()}</div>
+        ${mealItemsHTML()}
+        <button type="button" class="btn soft full" data-action="toggle-manual-food">${mealBuilder.manual?'Fechar inclusão manual':'Não encontrou? Inserir manualmente'}</button>
+        ${mealBuilder.manual?`<div class="manual-food-box"><h3>Alimento manual</h3><div class="form-grid two"><div class="field"><label>Nome</label><input id="manual-food-name" placeholder="Ex.: bolo caseiro"></div><div class="field"><label>Gramas</label><input id="manual-food-grams" type="number" min="1" value="100"></div></div><div class="form-grid two"><div class="field"><label>kcal por 100 g</label><input id="manual-food-kcal" type="number" min="0" value="0"></div><div class="field"><label>Proteína por 100 g</label><input id="manual-food-protein" type="number" min="0" step="0.1" value="0"></div></div><div class="form-grid two"><div class="field"><label>Carboidrato por 100 g</label><input id="manual-food-carbs" type="number" min="0" step="0.1" value="0"></div><div class="field"><label>Gordura por 100 g</label><input id="manual-food-fat" type="number" min="0" step="0.1" value="0"></div></div><button type="button" class="btn full" data-action="add-manual-food">Adicionar alimento manual</button></div>`:''}
+        <div class="notice">Valores nutricionais são aproximados. Em produtos industrializados, confira o rótulo quando houver diferença.</div>
+        <button class="btn primary full" ${mealBuilder.items.length?'':'disabled'}>Salvar refeição</button>
+      </form>`;
     } else if (type==='food') {
       const item=payload.id?data.inventory.find(i=>i.id===payload.id):null;
       content=`<h2>${item?'Editar':'Adicionar'} alimento</h2><p>Cadastre somente o que realmente está disponível.</p><form id="food-form" class="form-grid"><input type="hidden" name="id" value="${item?.id||''}"><div class="field"><label>Nome</label><input name="name" value="${escapeHTML(item?.name||'')}" required></div><div class="form-grid two"><div class="field"><label>Quantidade</label><input type="number" step="0.1" name="quantity" value="${item?.quantity||1}"></div><div class="field"><label>Unidade</label><input name="unit" value="${escapeHTML(item?.unit||'unidades')}"></div></div><div class="form-grid two"><div class="field"><label>Calorias por porção</label><input type="number" name="calories" value="${item?.calories||0}"></div><div class="field"><label>Proteína por porção</label><input type="number" name="protein" value="${item?.protein||0}"></div></div><div class="field"><label>Onde está?</label><input name="location" value="${escapeHTML(item?.location||'Casa')}"></div><button class="btn primary full">Salvar alimento</button></form>`;
@@ -992,12 +1206,20 @@
     const milestone=event.target.closest('[data-milestone]'); if(milestone){const p=data.projects.find(x=>x.id===milestone.dataset.project);const m=p?.milestones.find(x=>x.id===milestone.dataset.milestone);if(m){m.done=!m.done;saveData();if(m.done)dopamine(m.title,15);render();}return;}
     const toggleShopping=event.target.closest('[data-toggle-shopping]'); if(toggleShopping){const i=data.shopping.find(x=>x.id===toggleShopping.dataset.toggleShopping);if(i){i.bought=!i.bought;saveData();render();}return;}
     const toggleBill=event.target.closest('[data-toggle-bill]'); if(toggleBill){const b=data.bills.find(x=>x.id===toggleBill.dataset.toggleBill);if(b){b.paid=!b.paid;saveData();render();}return;}
+    const foodResult=event.target.closest('[data-food-result-index]');
+    if(foodResult&&mealBuilder){mealBuilder.selected=mealBuilder.results[Number(foodResult.dataset.foodResultIndex)];mealBuilder.grams=100;renderModal();setTimeout(()=>document.getElementById('meal-food-grams')?.select(),0);return;}
+    const removeMealItem=event.target.closest('[data-remove-meal-item]');
+    if(removeMealItem&&mealBuilder){mealBuilder.items.splice(Number(removeMealItem.dataset.removeMealItem),1);renderModal();return;}
     const action=event.target.closest('[data-action]');
     if(action){
       const id=action.dataset.id, type=action.dataset.type;
       switch(action.dataset.action){
         case 'add-water': addWater(); break;
         case 'quick-meal': openModal('meal'); break;
+        case 'clear-selected-food': if(mealBuilder){mealBuilder.selected=null;renderModal();} break;
+        case 'add-selected-food': if(mealBuilder?.selected){const grams=Math.max(1,Number(mealBuilder.grams||100));const calc=foodForGrams(mealBuilder.selected,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:mealBuilder.selected.id||'',code:mealBuilder.selected.code||'',name:mealBuilder.selected.name,brand:mealBuilder.selected.brand||'',grams,...calc,source:mealBuilder.selected.source||'manual'});rememberFood(mealBuilder.selected);mealBuilder.selected=null;mealBuilder.query='';mealBuilder.results=[];renderModal();showToast('Alimento adicionado à refeição.');} break;
+        case 'toggle-manual-food': if(mealBuilder){mealBuilder.manual=!mealBuilder.manual;renderModal();} break;
+        case 'add-manual-food': if(mealBuilder){const name=document.getElementById('manual-food-name')?.value.trim();const grams=Math.max(1,Number(document.getElementById('manual-food-grams')?.value||100));const food={id:uid('manual'),name,brand:'Inserido manualmente',kcal:Number(document.getElementById('manual-food-kcal')?.value||0),protein:Number(document.getElementById('manual-food-protein')?.value||0),carbs:Number(document.getElementById('manual-food-carbs')?.value||0),fat:Number(document.getElementById('manual-food-fat')?.value||0),source:'manual'};if(!name){showToast('Informe o nome do alimento.');break;}const calc=foodForGrams(food,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:food.id,name:food.name,brand:food.brand,grams,...calc,source:'manual'});rememberFood(food);mealBuilder.manual=false;renderModal();showToast('Alimento manual adicionado.');} break;
         case 'add-food': openModal('food'); break;
         case 'add-shopping': openModal('shopping'); break;
         case 'add-bill': openModal('bill'); break;
@@ -1040,6 +1262,13 @@
     const focusToggle=event.target.closest('[data-focus-toggle]');if(focusToggle){toggleFocusClock(focusToggle);return;}
   });
 
+  document.addEventListener('input', event=>{
+    if(event.target.id==='food-search-input'){scheduleFoodSearch(event.target.value);return;}
+    if(event.target.id==='meal-food-grams'&&mealBuilder?.selected){mealBuilder.grams=Math.max(1,Number(event.target.value||1));const calc=foodForGrams(mealBuilder.selected,mealBuilder.grams);const preview=document.getElementById('meal-nutrition-preview');if(preview)preview.innerHTML=`<div><strong>${calc.calories}</strong><span>kcal</span></div><div><strong>${calc.protein}</strong><span>proteína</span></div><div><strong>${calc.carbs}</strong><span>carboidrato</span></div><div><strong>${calc.fat}</strong><span>gordura</span></div>`;return;}
+    if(event.target.id==='meal-name'&&mealBuilder){mealBuilder.name=event.target.value;return;}
+    if(event.target.id==='meal-time'&&mealBuilder){mealBuilder.time=event.target.value;return;}
+  });
+
   document.addEventListener('change', event=>{
     if(event.target.id==='agenda-date'){data.settings.agendaDate=event.target.value;saveData();render();}
     if(event.target.id==='import-data'){
@@ -1068,7 +1297,10 @@
       return;
     }
     if(formId==='meal-form'){
-      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time,name:obj.name,calories:Number(obj.calories),protein:Number(obj.protein||0)});saveData();closeModal();render();showToast('Refeição registrada.');return;
+      if(!mealBuilder?.items?.length){showToast('Adicione pelo menos um alimento.');return;}
+      const totals=mealBuilderTotals();
+      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time||mealBuilder.time,name:obj.name||mealBuilder.name,calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,items:mealBuilder.items.map(i=>({...i})),createdAt:Date.now()});
+      saveData();closeModal();render();showToast(`Refeição registrada: ${totals.calories} kcal.`);return;
     }
     if(formId==='food-form'){
       const item={id:obj.id||uid('food'),name:obj.name,quantity:Number(obj.quantity),unit:obj.unit,calories:Number(obj.calories),protein:Number(obj.protein),location:obj.location,createdAt:Date.now()};const idx=data.inventory.findIndex(x=>x.id===item.id);if(idx>=0)data.inventory[idx]={...data.inventory[idx],...item};else data.inventory.push(item);saveData();closeModal();render();showToast('Estoque atualizado.');return;
