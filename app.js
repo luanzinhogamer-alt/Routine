@@ -23,6 +23,16 @@
     outros: { label:'Outros', icon:'📌', color:'#6e6965' }
   };
 
+  const DAY_MODE_META = {
+    normal: { label:'Normal', icon:'🟢', className:'normal', title:'Dia normal', message:'Siga a rotina-base, uma coisa por vez.' },
+    overloaded: { label:'Sobrecarregado', icon:'🟡', className:'overloaded', title:'Hoje está pesado', message:'O aplicativo reduzirá o dia para compromissos e poucas prioridades reais.' },
+    crisis: { label:'Crise', icon:'🔴', className:'crisis', title:'Hoje deu ruim', message:'Hoje o objetivo é manter você funcionando. O restante fica protegido.' },
+    recovery: { label:'Retomada', icon:'🔵', className:'recovery', title:'Você está voltando', message:'Sem compensar dias perdidos. Vamos reconstruir o ritmo com poucas ações.' }
+  };
+
+  const CRISIS_ESSENTIAL_CATEGORIES = new Set(['agua','alimentacao','sono']);
+  const FIXED_COMMITMENT_CATEGORIES = new Set(['igreja','japones']);
+
   const DEVOTIONALS = [
     { ref:'Salmos 118:24', verse:'Este é o dia que o Senhor fez; vamos nos alegrar e viver este dia com gratidão.', reflection:'O dia não precisa começar perfeito para ter valor. Comece reconhecendo que você recebeu uma nova oportunidade para agir com sabedoria.', prayer:'Senhor, obrigado por este novo dia. Dá-me clareza para o que importa, força para começar e humildade para depender de Ti.' },
     { ref:'Provérbios 16:3', verse:'Consagre ao Senhor tudo o que você faz, e os seus planos serão firmados.', reflection:'Planejar é importante, mas não precisamos carregar tudo sozinhos. Entregue suas tarefas a Deus e faça com fidelidade o próximo passo.', prayer:'Senhor, entrego a Ti meu trabalho, meus projetos e minhas preocupações. Orienta minhas decisões e firma meus passos.' },
@@ -101,7 +111,7 @@
     const today = todayKey();
     const tomorrow = localDate(addDays(new Date(),1));
     return {
-      version: 5,
+      version: 6,
       profile: {
         configured: false,
         name: 'Luan',
@@ -122,6 +132,24 @@
       },
       gamification: { xp:0, level:1, stamps:0, achievements:[], daily:{} },
       settings: { activeEnergy:'media', agendaMode:'dia', agendaDate:today, financeAccount:'pessoal', moreView:'menu' },
+      dayModes: {},
+      criticalProblems: [
+        {
+          id:'trendwear-ie-block',
+          title:'Inscrição estadual bloqueada',
+          area:'Trendwear',
+          status:'critico',
+          summary:'A inscrição estadual da Trendwear está bloqueada e isso afeta a operação, o caixa e a capacidade de emitir ou receber notas.',
+          nextActions:[
+            {id:uid('problem-action'),title:'Reunir em um só lugar os documentos, valores e mensagens sobre o bloqueio',done:false,createdAt:Date.now()},
+            {id:uid('problem-action'),title:'Registrar exatamente qual foi a orientação mais recente do contador ou da SEF/MG',done:false,createdAt:Date.now()},
+            {id:uid('problem-action'),title:'Definir apenas o próximo contato ou procedimento possível',done:false,createdAt:Date.now()}
+          ],
+          history:[],
+          createdAt:Date.now(),
+          updatedAt:Date.now()
+        }
+      ],
       focusSession: null,
       tasks: [
         { id:uid('task'), title:'Levantar o capital necessário para o primeiro lote', description:'Definir quanto falta e quais formas reais existem para levantar o valor.', category:'quadroja', projectId:'quadroja', date:tomorrow, time:'18:30', deadline:tomorrow, importance:4, urgency:2, energy:'media', duration:25, status:'planejada', reschedules:0, pauses:0, nextAction:'Anotar todos os custos conhecidos do primeiro lote.', createdAt:Date.now(), moneyRequired:0, completedAt:null },
@@ -205,7 +233,7 @@
       const merged = {
         ...defaults,
         ...parsed,
-        version: 5,
+        version: 6,
         profile:{...defaults.profile,...parsed.profile},
         settings:{...defaults.settings,...parsed.settings},
         focusSession: parsed.focusSession || null
@@ -216,6 +244,23 @@
       if (!Array.isArray(merged.recentFoods)) merged.recentFoods=[];
       if (!Array.isArray(merged.meals)) merged.meals=[];
       if (!Array.isArray(merged.notes)) merged.notes=[];
+      if (!merged.dayModes || typeof merged.dayModes!=='object') merged.dayModes={};
+      if (!Array.isArray(merged.criticalProblems) || !merged.criticalProblems.length) merged.criticalProblems=defaults.criticalProblems;
+      merged.criticalProblems=merged.criticalProblems.map(problem=>({
+        id:problem.id||uid('problem'),
+        title:problem.title||'Problema crítico',
+        area:problem.area||'Pessoal',
+        status:problem.status||'aberto',
+        summary:problem.summary||'',
+        nextActions:Array.isArray(problem.nextActions)?problem.nextActions.map(action=>({id:action.id||uid('problem-action'),title:action.title||'Próxima ação',done:Boolean(action.done),createdAt:Number(action.createdAt||Date.now()),completedAt:action.completedAt||null})):[],
+        history:Array.isArray(problem.history)?problem.history:[],
+        createdAt:Number(problem.createdAt||Date.now()),
+        updatedAt:Number(problem.updatedAt||Date.now())
+      }));
+      if ((parsed.version||1) < 6) {
+        const returnDate=new Date().getHours()>=18?localDate(addDays(new Date(),1)):todayKey();
+        if (!merged.dayModes[returnDate]) merged.dayModes[returnDate]={mode:'recovery',reason:'Retomada após o impacto do bloqueio da inscrição estadual.',expected:'today',createdAt:Date.now(),updatedAt:Date.now(),returnRewarded:false};
+      }
       merged.notes=merged.notes.map(note=>({
         id:note.id||uid('note'),
         content:String(note.content||note.text||'').trim(),
@@ -309,6 +354,76 @@
     return ({planejada:'Planejada',atual:'Atual','em-andamento':'Em andamento',pausada:'Pausada',reagendada:'Reagendada',engavetada:'Engavetada',bloqueada:'Bloqueada',concluida:'Concluída',cancelada:'Cancelada'}[status] || status);
   }
 
+  function dayModeRecord(date=todayKey()) {
+    const record=data.dayModes?.[date];
+    return record && DAY_MODE_META[record.mode] ? record : {mode:'normal',reason:'',expected:'today',createdAt:null,updatedAt:null,returnRewarded:false};
+  }
+
+  function activeDayMode(date=todayKey()) { return dayModeRecord(date).mode; }
+
+  function setDayMode(date,mode,reason='',expected='today') {
+    if (!DAY_MODE_META[mode]) mode='normal';
+    if (!data.dayModes) data.dayModes={};
+    const previous=data.dayModes[date]||{};
+    data.dayModes[date]={...previous,mode,reason:String(reason||'').trim(),expected,createdAt:previous.createdAt||Date.now(),updatedAt:Date.now(),returnRewarded:Boolean(previous.returnRewarded&&mode==='recovery')};
+    saveData();
+  }
+
+  function isEssentialRoutine(item) {
+    return item.type==='routine' && (CRISIS_ESSENTIAL_CATEGORIES.has(item.category) || FIXED_COMMITMENT_CATEGORIES.has(item.category) || item.background || item.special==='trendwear-review' || item.id.includes('routine_leave_') || item.id.includes('routine_ready_'));
+  }
+
+  function modeFilteredItems(date,items=dayItems(date)) {
+    const mode=activeDayMode(date);
+    if (mode==='normal') return items;
+    const routines=items.filter(item=>item.type==='routine');
+    const tasks=items.filter(item=>item.type==='task' && !item.done && !['cancelada','bloqueada','engavetada'].includes(item.status));
+    const taskRank=(a,b)=>(b.status==='em-andamento')-(a.status==='em-andamento') || (b.importance+b.urgency)-(a.importance+a.urgency) || minutesOf(a.time)-minutesOf(b.time);
+    if (mode==='crisis') {
+      const keptRoutines=routines.filter(isEssentialRoutine);
+      const selectedTasks=tasks.filter(t=>t.status==='em-andamento'||t.importance>=5).sort(taskRank).slice(0,1);
+      return [...keptRoutines,...selectedTasks].sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+    }
+    if (mode==='overloaded') {
+      const keptRoutines=routines.filter(item=>isEssentialRoutine(item)||item.category==='academia'||item.id.includes('routine_prepare_'));
+      const selectedTasks=tasks.filter(t=>t.importance>=4||t.status==='em-andamento').sort(taskRank).slice(0,2);
+      return [...keptRoutines,...selectedTasks].sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+    }
+    const keptRoutines=routines.filter(item=>isEssentialRoutine(item)||item.category==='academia'||item.id.includes('routine_prepare_'));
+    const selectedTasks=tasks.filter(t=>t.category!=='quadroja'||t.importance>=5).sort(taskRank).slice(0,2);
+    return [...keptRoutines,...selectedTasks].sort((a,b)=>minutesOf(a.time)-minutesOf(b.time));
+  }
+
+  function protectedItemCount(date=todayKey()) {
+    if (activeDayMode(date)==='normal') return 0;
+    const all=dayItems(date).filter(item=>!item.done&&!item.background);
+    const visible=new Set(modeFilteredItems(date).map(item=>item.id));
+    return all.filter(item=>!visible.has(item.id)).length;
+  }
+
+  function openCriticalProblem() {
+    return (data.criticalProblems||[]).find(problem=>problem.status!=='resolvido') || null;
+  }
+
+  function problemNextAction(problem=openCriticalProblem()) {
+    return problem?.nextActions?.find(action=>!action.done) || null;
+  }
+
+  function modeBannerHTML() {
+    const record=dayModeRecord();
+    const meta=DAY_MODE_META[record.mode];
+    const protectedCount=protectedItemCount();
+    const problem=openCriticalProblem();
+    const nextAction=problemNextAction(problem);
+    return `<section class="day-mode-card ${meta.className}">
+      <div class="day-mode-head"><div><span class="day-mode-icon">${meta.icon}</span><div><small>Modo do dia</small><strong>${meta.title}</strong></div></div><button class="btn compact" data-action="open-day-mode">Alterar</button></div>
+      <p>${escapeHTML(meta.message)}</p>
+      ${record.reason?`<div class="day-mode-reason">${escapeHTML(record.reason)}</div>`:''}
+      ${protectedCount?`<div class="protected-count">🛡️ ${protectedCount} atividade${protectedCount===1?'':'s'} protegida${protectedCount===1?'':'s'} hoje, sem penalização.</div>`:''}
+      ${problem&&record.mode!=='normal'?`<button class="critical-problem-mini" data-action="open-critical-problem" data-id="${problem.id}"><span>🔴</span><div><small>Problema crítico aberto</small><strong>${escapeHTML(problem.title)}</strong>${nextAction?`<p>Próximo passo: ${escapeHTML(nextAction.title)}</p>`:''}</div><b>›</b></button>`:''}
+    </section>`;
+  }
+
   function routineItemsFor(dateString) {
     const date = parseLocalDate(dateString);
     const day = date.getDay();
@@ -367,7 +482,7 @@
 
   function currentAndNext() {
     const date = todayKey();
-    const items = dayItems(date).filter(i=>!i.done && !i.background && !['cancelada','pausada','bloqueada','engavetada'].includes(i.status));
+    const items = modeFilteredItems(date).filter(i=>!i.done && !i.background && !['cancelada','pausada','bloqueada','engavetada'].includes(i.status));
     const now = nowMinutes();
     const fixedNow = items.find(i => i.type==='routine' && minutesOf(i.time) <= now && minutesOf(i.end || i.time)+20 >= now);
     const activeTask = items.find(i => i.type==='task' && i.status==='em-andamento');
@@ -479,8 +594,62 @@
     return 'Ceia';
   }
 
-  function resetMealBuilder() {
-    mealBuilder={name:defaultMealName(),time:`${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`,query:'',results:[],selected:null,grams:100,items:[],loading:false,error:'',manual:false};
+  function resetMealBuilder(existingMeal=null) {
+    const now=`${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
+    mealBuilder={
+      editingMealId:existingMeal?.id||'',
+      name:existingMeal?.name||defaultMealName(),
+      time:existingMeal?.time||now,
+      query:'',results:[],selected:null,grams:100,
+      editingItemIndex:null,
+      items:Array.isArray(existingMeal?.items)?existingMeal.items.map(item=>({...item})):[],
+      loading:false,error:'',manual:false
+    };
+  }
+
+  function mealItemAsFood(item) {
+    const grams=Math.max(1,Number(item?.grams||100));
+    const factor=100/grams;
+    return {
+      id:item?.foodId||item?.id||uid('foodref'),code:item?.code||'',name:item?.name||'Alimento',brand:item?.brand||'',
+      kcal:round1(Number(item?.calories||0)*factor),protein:round1(Number(item?.protein||0)*factor),
+      carbs:round1(Number(item?.carbs||0)*factor),fat:round1(Number(item?.fat||0)*factor),
+      source:item?.source||'saved'
+    };
+  }
+
+  function beginMealItemEdit(index) {
+    if(!mealBuilder||!Number.isInteger(index)||!mealBuilder.items[index])return;
+    const item=mealBuilder.items[index];
+    mealBuilder.selected=mealItemAsFood(item);
+    mealBuilder.grams=Math.max(1,Number(item.grams||100));
+    mealBuilder.editingItemIndex=index;
+    mealBuilder.query='';mealBuilder.results=[];mealBuilder.manual=false;
+  }
+
+  function recalculateMeal(meal) {
+    const items=Array.isArray(meal?.items)?meal.items:[];
+    const totals=items.reduce((acc,item)=>({
+      calories:round1(acc.calories+Number(item.calories||0)),protein:round1(acc.protein+Number(item.protein||0)),
+      carbs:round1(acc.carbs+Number(item.carbs||0)),fat:round1(acc.fat+Number(item.fat||0))
+    }),{calories:0,protein:0,carbs:0,fat:0});
+    Object.assign(meal,totals,{itemCount:items.length,updatedAt:Date.now()});
+    return meal;
+  }
+
+  function saveMealBuilder() {
+    if(!mealBuilder?.items?.length){showToast('Adicione pelo menos um alimento.');return false;}
+    const totals=mealBuilderTotals();
+    const items=mealBuilder.items.map(i=>({...i,id:i.id||uid('mealitem')}));
+    const name=mealBuilder.name.trim()||defaultMealName();
+    if(mealBuilder.editingMealId){
+      const meal=data.meals.find(m=>m.id===mealBuilder.editingMealId);
+      if(!meal){showToast('A refeição que você tentou editar não foi encontrada.');return false;}
+      Object.assign(meal,{time:mealBuilder.time,name,...totals,itemCount:items.length,items,updatedAt:Date.now()});
+      saveData();closeModal();render();showToast(`Refeição atualizada com ${items.length} alimento${items.length===1?'':'s'}.`);return true;
+    }
+    data.meals.push({id:uid('meal'),date:todayKey(),time:mealBuilder.time,name,...totals,itemCount:items.length,items,createdAt:Date.now()});
+    saveData();closeModal();render();showToast(`Refeição salva com ${items.length} alimento${items.length===1?'':'s'} e ${totals.calories} kcal.`);return true;
   }
 
   function recentFoodCatalog() {
@@ -550,7 +719,7 @@
       <div class="nutrition-preview" id="meal-nutrition-preview">
         <div><strong>${calc.calories}</strong><span>kcal</span></div><div><strong>${calc.protein}</strong><span>proteína</span></div><div><strong>${calc.carbs}</strong><span>carboidrato</span></div><div><strong>${calc.fat}</strong><span>gordura</span></div>
       </div>
-      <button type="button" class="btn primary full" data-action="add-selected-food">Adicionar à refeição</button>
+      <button type="button" class="btn primary full" data-action="add-selected-food">${Number.isInteger(mealBuilder.editingItemIndex)?'Salvar alteração do alimento':'Adicionar à refeição'}</button>
     </div>`;
   }
 
@@ -559,7 +728,7 @@
     const totals=mealBuilderTotals();
     return `<div class="meal-builder-items" id="meal-builder-items">
       <div class="meal-builder-head"><div><h3>Alimentos adicionados</h3><small>${mealBuilder.items.length?`${mealBuilder.items.length} item${mealBuilder.items.length===1?'':'s'} será${mealBuilder.items.length===1?'':'ão'} salvo${mealBuilder.items.length===1?'':'s'} junto${mealBuilder.items.length===1?'':'s'}.`:'Nenhum alimento adicionado ainda.'}</small></div><span>${mealBuilder.items.length}</span></div>
-      ${mealBuilder.items.length?mealBuilder.items.map((item,index)=>`<div class="meal-builder-item"><div class="meal-item-index">${index+1}</div><div class="meal-builder-item-main"><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${item.grams} g · ${item.calories} kcal · P ${item.protein} g · C ${item.carbs} g · G ${item.fat} g</small></div><button type="button" class="small-icon-btn" aria-label="Remover ${escapeHTML(item.name)}" data-remove-meal-item="${index}">×</button></div>`).join(''):'<div class="food-search-hint">Pesquise, escolha a quantidade e toque em “Adicionar à refeição”. Você pode incluir quantos alimentos precisar.</div>'}
+      ${mealBuilder.items.length?mealBuilder.items.map((item,index)=>`<div class="meal-builder-item ${mealBuilder.editingItemIndex===index?'editing':''}"><div class="meal-item-index">${index+1}</div><div class="meal-builder-item-main"><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${item.grams} g · ${item.calories} kcal · P ${item.protein} g · C ${item.carbs} g · G ${item.fat} g</small></div><div class="meal-builder-item-actions"><button type="button" class="btn compact soft" data-edit-meal-item="${index}">Editar</button><button type="button" class="small-icon-btn" aria-label="Remover ${escapeHTML(item.name)}" data-remove-meal-item="${index}">×</button></div></div>`).join(''):'<div class="food-search-hint">Pesquise, escolha a quantidade e toque em “Adicionar à refeição”. Você pode incluir quantos alimentos precisar.</div>'}
       <div class="meal-total"><div><span>Total</span><strong>${totals.calories} kcal</strong></div><div><span>Proteína</span><strong>${totals.protein} g</strong></div><div><span>Carboidrato</span><strong>${totals.carbs} g</strong></div><div><span>Gordura</span><strong>${totals.fat} g</strong></div></div>
     </div>`;
   }
@@ -567,7 +736,7 @@
   function mealDetailItemsHTML(meal) {
     const items=Array.isArray(meal?.items)?meal.items:[];
     if(!items.length)return `<div class="notice">Este registro antigo possui apenas o total da refeição. Os alimentos individuais não foram salvos naquela versão.</div>`;
-    return `<div class="meal-detail-list">${items.map((item,index)=>`<div class="meal-detail-item"><div class="meal-item-index">${index+1}</div><div><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${Number(item.grams||0)} g</small></div><div class="meal-detail-kcal"><strong>${round1(item.calories)} kcal</strong><small>P ${round1(item.protein)} · C ${round1(item.carbs)} · G ${round1(item.fat)}</small></div></div>`).join('')}</div>`;
+    return `<div class="meal-detail-list">${items.map((item,index)=>`<div class="meal-detail-item"><div class="meal-item-index">${index+1}</div><div><strong>${escapeHTML(item.name)}</strong>${item.brand?`<span>${escapeHTML(item.brand)}</span>`:''}<small>${Number(item.grams||0)} g</small></div><div class="meal-detail-kcal"><strong>${round1(item.calories)} kcal</strong><small>P ${round1(item.protein)} · C ${round1(item.carbs)} · G ${round1(item.fat)}</small><div class="meal-detail-item-actions"><button type="button" class="btn compact soft" data-action="edit-saved-meal-item" data-id="${meal.id}" data-index="${index}">Editar</button><button type="button" class="btn compact ghost danger-text" data-action="delete-saved-meal-item" data-id="${meal.id}" data-index="${index}">Excluir</button></div></div></div>`).join('')}</div>`;
   }
 
   function updateFoodSearchResults() {
@@ -721,6 +890,8 @@
     const devo = DEVOTIONALS[(Math.floor(parseLocalDate(todayKey()).getTime()/86400000)) % DEVOTIONALS.length];
     const done = completedToday();
     const currentMeta = current ? CATEGORY_META[current.category] || CATEGORY_META.outros : CATEGORY_META.outros;
+    const dayMode=activeDayMode();
+    const dayModeMeta=DAY_MODE_META[dayMode];
     const currentCard = current ? `
       <div class="card hero-task" style="border-top-color:${currentMeta.color}">
         <div class="task-meta">
@@ -763,11 +934,12 @@
     const page = `
       <section class="page">
         <header class="page-header">
-          <div><div class="eyebrow">${DAY_NAMES[now.getDay()]}, ${now.getDate()} de ${MONTH_NAMES[now.getMonth()]}</div><h1>Boa ${now.getHours()<12?'manhã':now.getHours()<18?'tarde':'noite'}, ${escapeHTML(data.profile.name)}.</h1><p>${done} atividade${done===1?'':'s'} concluída${done===1?'':'s'} hoje. Foque apenas no próximo passo.</p></div>
-          <button class="icon-btn" data-nav="settings" aria-label="Configurações">⚙</button>
+          <div><div class="eyebrow">${DAY_NAMES[now.getDay()]}, ${now.getDate()} de ${MONTH_NAMES[now.getMonth()]}</div><h1>Boa ${now.getHours()<12?'manhã':now.getHours()<18?'tarde':'noite'}, ${escapeHTML(data.profile.name)}.</h1><p>${dayMode==='normal'?`${done} atividade${done===1?'':'s'} concluída${done===1?'':'s'} hoje. Foque apenas no próximo passo.`:dayMode==='recovery'?'Você não precisa compensar os dias difíceis. Voltar já conta.':dayMode==='crisis'?'Hoje vamos preservar o essencial e resolver apenas o que realmente cabe.':'Vamos reduzir decisões e proteger sua energia hoje.'}</p></div>
+          <div class="header-actions"><button class="mode-header-button ${dayModeMeta.className}" data-action="open-day-mode" aria-label="Alterar modo do dia">${dayModeMeta.icon}</button><button class="icon-btn" data-nav="settings" aria-label="Configurações">⚙</button></div>
         </header>
         <div class="dashboard-columns">
           <div>
+            ${modeBannerHTML()}
             ${currentCard}
             ${renderTrendwearShiftCard()}
             <div class="dashboard-grid">
@@ -879,6 +1051,7 @@
       ['inventory','🥫','Estoque',`${data.inventory.length} alimento(s)`],
       ['shopping','🛒','Compras',`${data.shopping.filter(x=>!x.bought).length} item(ns) pendentes`],
       ['finance','💰','Finanças',`${data.bills.filter(b=>!b.paid).length} conta(s) pendentes`],
+      ['critical-problem','🚨','Problema crítico',openCriticalProblem()?.title||'Nenhum problema aberto'],
       ['workout','🏋️','Academia','Segunda, quarta e sexta'],
       ['weight','⚖️','Peso','Controle semanal'],
       ['devotional','🙏','Devocional','Versículo, reflexão e oração'],
@@ -903,7 +1076,7 @@
       <div class="section-title"><h2>Sugestões com o que existe</h2><button data-nav="inventory">Editar estoque</button></div>
       ${suggestions.map(s=>`<div class="card-flat" style="margin-bottom:8px"><strong>${escapeHTML(s.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:.82rem">${escapeHTML(s.text)}</p><span class="chip ${s.warning?'warn':'good'}">${s.warning?'Atenção':'Possível agora'}</span></div>`).join('')}
       <div class="section-title"><h2>Refeições de hoje</h2></div>
-      <div class="list meal-history-list">${meals.length?meals.map(m=>{const itemCount=Array.isArray(m.items)?m.items.length:Number(m.itemCount||0);const preview=Array.isArray(m.items)&&m.items.length?m.items.slice(0,3).map(i=>i.name).join(', '):'';return `<div class="list-item meal-history-card"><button type="button" class="meal-history-main" data-open-meal="${m.id}"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal${m.protein?` · P ${m.protein} g`:''}${m.carbs?` · C ${m.carbs} g`:''}${m.fat?` · G ${m.fat} g`:''}</p>${preview?`<small>${escapeHTML(preview)}${m.items.length>3?'…':''}</small>`:'<small>Toque para ver os detalhes disponíveis.</small>'}</div><span class="meal-view-label">${itemCount?`Ver ${itemCount} alimento${itemCount===1?'':'s'}`:'Ver detalhes'} ›</span></button><div class="list-actions"><button class="small-icon-btn" aria-label="Excluir refeição" data-delete-meal="${m.id}">×</button></div></div>`}).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
+      <div class="list meal-history-list">${meals.length?meals.map(m=>{const itemCount=Array.isArray(m.items)?m.items.length:Number(m.itemCount||0);const preview=Array.isArray(m.items)&&m.items.length?m.items.slice(0,3).map(i=>i.name).join(', '):'';return `<div class="list-item meal-history-card" data-open-meal="${m.id}" role="button" tabindex="0"><div class="meal-history-main"><div><h3>${m.time} · ${escapeHTML(m.name)}</h3><p>${m.calories} kcal${m.protein?` · P ${m.protein} g`:''}${m.carbs?` · C ${m.carbs} g`:''}${m.fat?` · G ${m.fat} g`:''}</p>${preview?`<small>${escapeHTML(preview)}${m.items.length>3?'…':''}</small>`:'<small>Abra para consultar, editar ou excluir alimentos.</small>'}</div><span class="meal-view-label">${itemCount?`${itemCount} alimento${itemCount===1?'':'s'}`:'Ver detalhes'} ›</span></div><div class="meal-card-actions"><button type="button" class="btn compact soft" data-action="edit-meal" data-id="${m.id}">Editar</button><button type="button" class="btn compact ghost danger-text" data-action="delete-meal-record" data-id="${m.id}">Excluir</button></div></div>`}).join(''):`<div class="empty"><span class="emoji">🍽️</span>Nenhuma refeição registrada hoje.</div>`}</div>
       <div class="notice" style="margin-top:16px">A meta de 3.000 kcal foi definida por você. O aplicativo trabalha com estimativas e não substitui orientação nutricional.</div></section>`;
     return renderShell(page,'more');
   }
@@ -1006,7 +1179,7 @@
       <div class="card"><h2>Backup</h2><div class="action-grid"><button class="btn" data-action="export-data">Exportar arquivo</button><label class="btn" style="display:grid;place-items:center;cursor:pointer">Importar arquivo<input type="file" id="import-data" accept="application/json" hidden></label></div></div>
       <div class="card"><h2>Segurança</h2><button class="btn" data-action="change-pin">Alterar PIN</button><button class="btn ghost" data-action="lock-now" style="margin-left:6px">Bloquear agora</button></div>
       <div class="card danger-zone"><h2>Zona de cuidado</h2><p style="color:var(--muted)">Apagar dados remove tudo deste aparelho. Exporte um backup antes.</p><button class="btn warn" data-action="reset-app">Apagar todos os dados</button></div>
-      <p class="metric-sub" style="text-align:center">ROTINA v1.4 · bloco de notas rápido</p></section>`;
+      <p class="metric-sub" style="text-align:center">ROTINA v1.6 · modo adaptativo e retomada</p></section>`;
     return renderShell(page,'more');
   }
 
@@ -1045,7 +1218,14 @@
   }
 
   function closeModal() { if(modalState?.type==='meal'){mealBuilder=null;clearTimeout(foodSearchTimer);if(foodSearchAbort)foodSearchAbort.abort();} modalState=null; renderModal(); }
-  function openModal(type,payload={}) { if(type==='meal')resetMealBuilder(); modalState={type,payload}; renderModal(); }
+  function openModal(type,payload={}) {
+    if(type==='meal'){
+      const existing=payload.id?data.meals.find(m=>m.id===payload.id):null;
+      resetMealBuilder(existing||null);
+      if(existing&&Number.isInteger(Number(payload.editIndex))){beginMealItemEdit(Number(payload.editIndex));}
+    }
+    modalState={type,payload};renderModal();
+  }
 
   function renderModal() {
     const root=document.getElementById('modal-root');
@@ -1054,7 +1234,7 @@
     let content='';
     if (type==='meal') {
       if(!mealBuilder)resetMealBuilder();
-      content=`<h2>Registrar refeição</h2><p>Pesquise o alimento, selecione o resultado e informe os gramas. Calorias e macronutrientes serão calculados automaticamente.</p>
+      content=`<h2>${mealBuilder.editingMealId?'Editar refeição':'Registrar refeição'}</h2><p>${mealBuilder.editingMealId?'Altere o nome, horário, alimentos ou quantidades. O total será recalculado automaticamente.':'Pesquise o alimento, selecione o resultado e informe os gramas. Calorias e macronutrientes serão calculados automaticamente.'}</p>
       <div id="meal-form" class="form-grid meal-builder-form">
         <div class="form-grid two"><div class="field"><label>Nome da refeição</label><input id="meal-name" name="name" value="${escapeHTML(mealBuilder.name)}" required></div><div class="field"><label>Horário</label><input id="meal-time" name="time" type="time" value="${mealBuilder.time}"></div></div>
         <div class="field food-search-field"><label>Pesquisar alimento ou produto</label><input id="food-search-input" type="search" enterkeyhint="search" autocomplete="off" placeholder="Ex.: arroz branco, pão francês, leite…" value="${escapeHTML(mealBuilder.query)}"><small>Resultados comuns aparecem primeiro. Produtos de marcas são buscados online. Pressionar Enter seleciona o primeiro resultado, mas nunca salva a refeição sozinho.</small></div>
@@ -1064,7 +1244,7 @@
         <button type="button" class="btn soft full" data-action="toggle-manual-food">${mealBuilder.manual?'Fechar inclusão manual':'Não encontrou? Inserir manualmente'}</button>
         ${mealBuilder.manual?`<div class="manual-food-box"><h3>Alimento manual</h3><div class="form-grid two"><div class="field"><label>Nome</label><input id="manual-food-name" placeholder="Ex.: bolo caseiro"></div><div class="field"><label>Gramas</label><input id="manual-food-grams" type="number" min="1" value="100"></div></div><div class="form-grid two"><div class="field"><label>kcal por 100 g</label><input id="manual-food-kcal" type="number" min="0" value="0"></div><div class="field"><label>Proteína por 100 g</label><input id="manual-food-protein" type="number" min="0" step="0.1" value="0"></div></div><div class="form-grid two"><div class="field"><label>Carboidrato por 100 g</label><input id="manual-food-carbs" type="number" min="0" step="0.1" value="0"></div><div class="field"><label>Gordura por 100 g</label><input id="manual-food-fat" type="number" min="0" step="0.1" value="0"></div></div><button type="button" class="btn full" data-action="add-manual-food">Adicionar alimento manual</button></div>`:''}
         <div class="notice">Valores nutricionais são aproximados. Em produtos industrializados, confira o rótulo quando houver diferença.</div>
-        <button type="button" class="btn primary full" data-action="save-meal" ${mealBuilder.items.length?'':'disabled'}>Salvar refeição com ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'}</button>
+        <button type="button" class="btn primary full" data-action="save-meal" ${mealBuilder.items.length?'':'disabled'}>${mealBuilder.editingMealId?'Salvar alterações':'Salvar refeição'} com ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'}</button>
       </div>`;
     } else if (type==='meal-details') {
       const meal=data.meals.find(m=>m.id===payload.id);
@@ -1075,7 +1255,7 @@
           <div class="meal-detail-total"><div><span>Calorias</span><strong>${round1(meal.calories)} kcal</strong></div><div><span>Proteína</span><strong>${round1(meal.protein)} g</strong></div><div><span>Carboidrato</span><strong>${round1(meal.carbs)} g</strong></div><div><span>Gordura</span><strong>${round1(meal.fat)} g</strong></div></div>
           <div class="section-title"><h2>Alimentos registrados</h2></div>
           ${mealDetailItemsHTML(meal)}
-          <button type="button" class="btn full" data-close-modal>Fechar</button>`;
+          <div class="modal-actions"><button type="button" class="btn primary full" data-action="edit-meal" data-id="${meal.id}">Editar refeição e quantidades</button><button type="button" class="btn ghost full danger-text" data-action="delete-meal-record" data-id="${meal.id}">Excluir refeição inteira</button><button type="button" class="btn full" data-close-modal>Fechar</button></div>`;
       }
     } else if (type==='notes') {
       const notes=sortedNotes();
@@ -1092,6 +1272,29 @@
     } else if (type==='note-edit') {
       const note=(data.notes||[]).find(n=>n.id===payload.id);
       if(!note){content='<h2>Anotação não encontrada</h2><p>Ela pode ter sido removida.</p>';} else content=`<div class="eyebrow">Editar anotação</div><h2>${escapeHTML(noteTitle(note.content))}</h2><p>As alterações serão mantidas neste aparelho.</p><form id="note-edit-form" class="form-grid"><input type="hidden" name="id" value="${note.id}"><div class="field"><label>Texto</label><textarea name="content" rows="8" maxlength="2000" required>${escapeHTML(note.content)}</textarea></div><label class="check-line"><input type="checkbox" name="pinned" ${note.pinned?'checked':''}> Manter fixada no topo</label><button class="btn primary full">Salvar alterações</button></form>`;
+    } else if (type==='day-mode') {
+      const selectedDate=payload.date||todayKey();
+      const record=dayModeRecord(selectedDate);
+      content=`<div class="eyebrow">A rotina se adapta ao contexto</div><h2>Como está este dia?</h2><p>Escolher um modo não apaga tarefas. Ele apenas reduz o que aparece e protege você de cobranças indevidas.</p>
+        <form id="day-mode-form" class="form-grid"><div class="field"><label>Aplicar em</label><select name="date"><option value="${todayKey()}" ${selectedDate===todayKey()?'selected':''}>Hoje, ${formatDate(todayKey())}</option><option value="${localDate(addDays(new Date(),1))}" ${selectedDate===localDate(addDays(new Date(),1))?'selected':''}>Amanhã, ${formatDate(localDate(addDays(new Date(),1)))}</option></select></div>
+        <div class="mode-choice-grid">${Object.entries(DAY_MODE_META).map(([value,meta])=>`<label class="mode-choice ${record.mode===value?'selected':''}"><input type="radio" name="mode" value="${value}" ${record.mode===value?'checked':''}><span>${meta.icon}</span><strong>${meta.label}</strong><small>${meta.message}</small></label>`).join('')}</div>
+        <div class="field"><label>O que está pesando? <span style="font-weight:500">(opcional)</span></label><textarea name="reason" rows="3" placeholder="Ex.: ainda estou abalado com o bloqueio da inscrição estadual">${escapeHTML(record.reason||'')}</textarea></div>
+        <div class="field"><label>Por quanto tempo imagina?</label><select name="expected"><option value="today" ${record.expected==='today'?'selected':''}>Só este dia</option><option value="few-days" ${record.expected==='few-days'?'selected':''}>Alguns dias</option><option value="unknown" ${record.expected==='unknown'?'selected':''}>Ainda não sei</option></select></div>
+        <button class="btn primary full">Aplicar modo</button></form>`;
+    } else if (type==='critical-problem') {
+      const problem=(data.criticalProblems||[]).find(p=>p.id===payload.id)||openCriticalProblem();
+      if(!problem){content='<h2>Nenhum problema crítico aberto</h2><p>Quando algo grande mudar o contexto da sua rotina, registre aqui.</p>';} else {
+        const next=problemNextAction(problem);
+        content=`<div class="eyebrow">${escapeHTML(problem.area)} · Central de problema</div><h2>${escapeHTML(problem.title)}</h2><p>${escapeHTML(problem.summary)}</p>
+          <div class="problem-status-row"><span class="chip danger">${problem.status==='critico'?'Crítico':problem.status==='acompanhamento'?'Em acompanhamento':'Resolvido'}</span><span class="chip">${problem.nextActions.filter(a=>a.done).length}/${problem.nextActions.length} ações concluídas</span></div>
+          ${next?`<div class="next-action critical-next"><strong>Único próximo passo</strong>${escapeHTML(next.title)}</div>`:'<div class="notice">Não há próxima ação aberta. Adicione uma ação pequena e concreta.</div>'}
+          <div class="problem-actions-list">${problem.nextActions.length?problem.nextActions.map(action=>`<div class="problem-action ${action.done?'done':''}"><button class="check-btn ${action.done?'done':''}" data-action="toggle-problem-action" data-id="${problem.id}" data-index="${problem.nextActions.indexOf(action)}">${action.done?'✓':''}</button><div><strong>${escapeHTML(action.title)}</strong><small>${action.done?'Concluída':'Pendente'}</small></div><button class="small-icon-btn" data-action="delete-problem-action" data-id="${problem.id}" data-index="${problem.nextActions.indexOf(action)}" aria-label="Excluir">×</button></div>`).join(''):'<div class="empty">Nenhuma ação cadastrada.</div>'}</div>
+          <form id="problem-action-form" class="capture problem-capture"><input type="hidden" name="id" value="${problem.id}"><input name="title" placeholder="Adicionar um próximo passo pequeno" required><button aria-label="Adicionar">＋</button></form>
+          <div class="section-title"><h2>Histórico e anotações</h2></div>
+          <form id="problem-history-form" class="form-grid"><input type="hidden" name="id" value="${problem.id}"><div class="field"><textarea name="text" rows="3" placeholder="Ex.: contador informou que..." required></textarea></div><button class="btn soft full">Registrar atualização</button></form>
+          <div class="problem-history">${problem.history.length?problem.history.slice().sort((a,b)=>b.createdAt-a.createdAt).map(entry=>`<div><small>${new Date(entry.createdAt).toLocaleString('pt-BR')}</small><p>${escapeHTML(entry.text)}</p></div>`).join(''):'<div class="empty">Nenhuma atualização registrada ainda.</div>'}</div>
+          <div class="modal-actions"><button class="btn ${problem.status==='resolvido'?'soft':'good'}" data-action="toggle-problem-status" data-id="${problem.id}">${problem.status==='resolvido'?'Reabrir problema':'Marcar como resolvido'}</button><button class="btn" data-close-modal>Fechar</button></div>`;
+      }
     } else if (type==='food') {
       const item=payload.id?data.inventory.find(i=>i.id===payload.id):null;
       content=`<h2>${item?'Editar':'Adicionar'} alimento</h2><p>Cadastre somente o que realmente está disponível.</p><form id="food-form" class="form-grid"><input type="hidden" name="id" value="${item?.id||''}"><div class="field"><label>Nome</label><input name="name" value="${escapeHTML(item?.name||'')}" required></div><div class="form-grid two"><div class="field"><label>Quantidade</label><input type="number" step="0.1" name="quantity" value="${item?.quantity||1}"></div><div class="field"><label>Unidade</label><input name="unit" value="${escapeHTML(item?.unit||'unidades')}"></div></div><div class="form-grid two"><div class="field"><label>Calorias por porção</label><input type="number" name="calories" value="${item?.calories||0}"></div><div class="field"><label>Proteína por porção</label><input type="number" name="protein" value="${item?.protein||0}"></div></div><div class="field"><label>Onde está?</label><input name="location" value="${escapeHTML(item?.location||'Casa')}"></div><button class="btn primary full">Salvar alimento</button></form>`;
@@ -1162,7 +1365,8 @@
 
   function getEnergySuggestion(energy) {
     const rank={baixa:1,media:2,alta:3};
-    const candidates=data.tasks.filter(t=>!['concluida','cancelada','bloqueada'].includes(t.status) && rank[t.energy||'media']<=rank[energy]);
+    const allowedIds=new Set(modeFilteredItems(todayKey()).filter(item=>item.type==='task').map(item=>item.id));
+    const candidates=data.tasks.filter(t=>allowedIds.has(t.id) && !['concluida','cancelada','bloqueada'].includes(t.status) && rank[t.energy||'media']<=rank[energy]);
     return candidates.sort((a,b)=>(b.importance+b.urgency)-(a.importance+a.urgency) || minutesOf(a.time)-minutesOf(b.time))[0] || null;
   }
 
@@ -1178,17 +1382,20 @@
       saveData();
     }
     if (data.focusSession && data.focusSession.id===id && data.focusSession.type===type) data.focusSession=null;
-    const xp=10+importance*5+(type==='task'?(data.tasks.find(x=>x.id===id)?.reschedules||0)*10:0);
+    let xp=10+importance*5+(type==='task'?(data.tasks.find(x=>x.id===id)?.reschedules||0)*10:0);
+    const modeRecord=dayModeRecord();
+    const recoveryReturn=modeRecord.mode==='recovery'&&!modeRecord.returnRewarded;
+    if(recoveryReturn){xp+=25;modeRecord.returnRewarded=true;data.dayModes[todayKey()]=modeRecord;}
     data.gamification.xp+=xp; data.gamification.stamps+=1;
     const date=todayKey(); data.gamification.daily[date]=(data.gamification.daily[date]||0)+1;
-    saveData(); closeModal(); dopamine(title,xp); render();
+    saveData(); closeModal(); dopamine(title,xp,recoveryReturn?'Você voltou':'Concluído'); render();
   }
 
-  function dopamine(title,xp) {
+  function dopamine(title,xp,label='Concluído') {
     if (data.profile.sound) playCompletionSound();
     if (data.profile.vibration && navigator.vibrate) navigator.vibrate([60,40,90]);
     const done=completedToday();
-    const overlay=document.createElement('div'); overlay.className='stamp-overlay'; overlay.innerHTML=`<div style="text-align:center"><div class="stamp">Concluído</div><div class="card-flat" style="margin-top:14px;min-width:260px"><strong>+${xp} XP · ${done} no dia</strong><div class="progress good"><span style="width:${clamp(done/10*100,8,100)}%"></span></div><span style="color:var(--muted);font-size:.8rem">${escapeHTML(title)}</span></div></div>`;
+    const overlay=document.createElement('div'); overlay.className='stamp-overlay'; overlay.innerHTML=`<div style="text-align:center"><div class="stamp">${escapeHTML(label)}</div><div class="card-flat" style="margin-top:14px;min-width:260px"><strong>+${xp} XP · ${done} no dia</strong><div class="progress good"><span style="width:${clamp(done/10*100,8,100)}%"></span></div><span style="color:var(--muted);font-size:.8rem">${escapeHTML(title)}</span></div></div>`;
     document.body.appendChild(overlay); setTimeout(()=>overlay.remove(),1200);
   }
 
@@ -1246,6 +1453,8 @@
     if(type==='routine') { showToast('A rotina fixa não desaparece. Você pode concluí-la depois.'); closeModal(); return; }
     const t=data.tasks.find(x=>x.id===id); if(!t)return;
     if(data.focusSession?.id===id && data.focusSession?.type===type) data.focusSession=null;
+    const protectedMode=['crisis','recovery'].includes(activeDayMode());
+    if(protectedMode){t.status='pausada';t.protectedPauses=(t.protectedPauses||0)+1;saveData();closeModal();render();showToast('Tarefa pausada sem penalização por causa do modo do dia.');return;}
     t.pauses=(t.pauses||0)+1; t.status=t.pauses>=3?'engavetada':'pausada'; saveData(); closeModal(); render(); showToast(t.status==='engavetada'?'Esta tarefa entrou em Engavetadas para continuar visível.':'Tarefa pausada e mantida na área especial.');
   }
 
@@ -1262,7 +1471,7 @@
   function checkNotifications() {
     if (!data.profile.notifications || Notification.permission!=='granted') return;
     const date=todayKey(); const now=nowMinutes();
-    dayItems(date).filter(i=>!i.done).forEach(item=>{
+    modeFilteredItems(date).filter(i=>!i.done).forEach(item=>{
       const diff=minutesOf(item.time)-now; const key=`${date}_${item.id}_${diff}`;
       let should=false;
       if(['igreja','japones'].includes(item.category)&&[30,10,0].includes(diff)) should=true;
@@ -1280,7 +1489,7 @@
   }
 
   document.addEventListener('click', async event => {
-    const nav=event.target.closest('[data-nav]'); if(nav){ navigate(nav.dataset.nav); return; }
+    const nav=event.target.closest('[data-nav]'); if(nav){ if(nav.dataset.nav==='critical-problem'){openModal('critical-problem',{id:openCriticalProblem()?.id});return;} navigate(nav.dataset.nav); return; }
     const close=event.target.closest('[data-close-modal]'); if(close){closeModal();return;}
     if(event.target.matches('[data-close-backdrop]')){closeModal();return;}
     const onboardNext=event.target.closest('[data-onboard-next]'); if(onboardNext){onboardingStep++;render();return;}
@@ -1301,12 +1510,33 @@
     const toggleBill=event.target.closest('[data-toggle-bill]'); if(toggleBill){const b=data.bills.find(x=>x.id===toggleBill.dataset.toggleBill);if(b){b.paid=!b.paid;saveData();render();}return;}
     const foodResult=event.target.closest('[data-food-result-index]');
     if(foodResult&&mealBuilder){mealBuilder.selected=mealBuilder.results[Number(foodResult.dataset.foodResultIndex)];mealBuilder.grams=100;renderModal();setTimeout(()=>document.getElementById('meal-food-grams')?.select(),0);return;}
+    const editMealItem=event.target.closest('[data-edit-meal-item]');
+    if(editMealItem&&mealBuilder){beginMealItemEdit(Number(editMealItem.dataset.editMealItem));renderModal();setTimeout(()=>document.getElementById('meal-food-grams')?.select(),0);return;}
     const removeMealItem=event.target.closest('[data-remove-meal-item]');
-    if(removeMealItem&&mealBuilder){mealBuilder.items.splice(Number(removeMealItem.dataset.removeMealItem),1);renderModal();return;}
+    if(removeMealItem&&mealBuilder){
+      const index=Number(removeMealItem.dataset.removeMealItem);
+      mealBuilder.items.splice(index,1);
+      if(mealBuilder.editingItemIndex===index){mealBuilder.editingItemIndex=null;mealBuilder.selected=null;}
+      else if(Number.isInteger(mealBuilder.editingItemIndex)&&mealBuilder.editingItemIndex>index)mealBuilder.editingItemIndex--;
+      renderModal();return;
+    }
     const action=event.target.closest('[data-action]');
     if(action){
-      const id=action.dataset.id, type=action.dataset.type;
+      const id=action.dataset.id, type=action.dataset.type, index=Number(action.dataset.index);
       switch(action.dataset.action){
+        case 'open-day-mode': openModal('day-mode',{date:todayKey()}); break;
+        case 'open-critical-problem': openModal('critical-problem',{id:id||openCriticalProblem()?.id}); break;
+        case 'toggle-problem-action': {
+          const problem=(data.criticalProblems||[]).find(p=>p.id===id);const item=problem?.nextActions?.[index];
+          if(problem&&item){item.done=!item.done;item.completedAt=item.done?Date.now():null;problem.updatedAt=Date.now();saveData();openModal('critical-problem',{id});if(item.done)dopamine(item.title,20);render();}
+        } break;
+        case 'delete-problem-action': {
+          const problem=(data.criticalProblems||[]).find(p=>p.id===id);const item=problem?.nextActions?.[index];
+          if(problem&&item&&confirm(`Excluir a ação “${item.title}”?`)){problem.nextActions.splice(index,1);problem.updatedAt=Date.now();saveData();openModal('critical-problem',{id});render();}
+        } break;
+        case 'toggle-problem-status': {
+          const problem=(data.criticalProblems||[]).find(p=>p.id===id);if(problem){problem.status=problem.status==='resolvido'?'acompanhamento':'resolvido';problem.updatedAt=Date.now();saveData();openModal('critical-problem',{id});render();showToast(problem.status==='resolvido'?'Problema marcado como resolvido.':'Problema reaberto.');}
+        } break;
         case 'add-water': addWater(); break;
         case 'quick-meal': openModal('meal'); break;
         case 'open-notes': openModal('notes'); setTimeout(()=>document.querySelector('#note-form textarea')?.focus(),0); break;
@@ -1314,11 +1544,31 @@
         case 'toggle-note-pin': {const note=(data.notes||[]).find(n=>n.id===id);if(note){note.pinned=!note.pinned;note.updatedAt=Date.now();saveData();openModal('notes');}} break;
         case 'delete-note': if(confirm('Excluir esta anotação?')){data.notes=(data.notes||[]).filter(n=>n.id!==id);saveData();openModal('notes');showToast('Anotação excluída.');} break;
         case 'note-to-task': {const note=(data.notes||[]).find(n=>n.id===id);if(note){const now=new Date();createTask({title:noteTitle(note.content),description:note.content,category:'outros',date:todayKey(),time:`${pad(now.getHours())}:${pad(now.getMinutes())}`,deadline:todayKey(),importance:3,urgency:2,energy:'media',duration:10,nextAction:'Releia a anotação e defina o primeiro passo concreto.'});data.notes=data.notes.filter(n=>n.id!==id);saveData();closeModal();render();showToast('Anotação transformada em tarefa para hoje.');}} break;
-        case 'clear-selected-food': if(mealBuilder){mealBuilder.selected=null;renderModal();} break;
-        case 'add-selected-food': if(mealBuilder?.selected){const selected={...mealBuilder.selected};const grams=Math.max(1,Number(mealBuilder.grams||100));const calc=foodForGrams(selected,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:selected.id||'',code:selected.code||'',name:selected.name,brand:selected.brand||'',grams,...calc,source:selected.source||'manual'});rememberFood(selected);mealBuilder.selected=null;mealBuilder.query='';mealBuilder.results=[];renderModal();setTimeout(()=>document.getElementById('meal-builder-items')?.scrollIntoView({behavior:'smooth',block:'nearest'}),0);showToast(`${selected.name} adicionado. Agora há ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'} na refeição.`);} break;
+        case 'clear-selected-food': if(mealBuilder){mealBuilder.selected=null;mealBuilder.editingItemIndex=null;renderModal();} break;
+        case 'add-selected-food': if(mealBuilder?.selected){
+          const selected={...mealBuilder.selected};const grams=Math.max(1,Number(mealBuilder.grams||100));const calc=foodForGrams(selected,grams);
+          const item={id:Number.isInteger(mealBuilder.editingItemIndex)?(mealBuilder.items[mealBuilder.editingItemIndex]?.id||uid('mealitem')):uid('mealitem'),foodId:selected.id||'',code:selected.code||'',name:selected.name,brand:selected.brand||'',grams,...calc,source:selected.source||'manual'};
+          const wasEditing=Number.isInteger(mealBuilder.editingItemIndex);
+          if(wasEditing)mealBuilder.items[mealBuilder.editingItemIndex]=item;else mealBuilder.items.push(item);
+          rememberFood(selected);mealBuilder.selected=null;mealBuilder.editingItemIndex=null;mealBuilder.query='';mealBuilder.results=[];renderModal();
+          setTimeout(()=>document.getElementById('meal-builder-items')?.scrollIntoView({behavior:'smooth',block:'nearest'}),0);
+          showToast(`${selected.name} ${wasEditing?'atualizado':'adicionado'}. Agora há ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'} na refeição.`);
+        } break;
         case 'toggle-manual-food': if(mealBuilder){mealBuilder.manual=!mealBuilder.manual;renderModal();} break;
         case 'add-manual-food': if(mealBuilder){const name=document.getElementById('manual-food-name')?.value.trim();const grams=Math.max(1,Number(document.getElementById('manual-food-grams')?.value||100));const food={id:uid('manual'),name,brand:'Inserido manualmente',kcal:Number(document.getElementById('manual-food-kcal')?.value||0),protein:Number(document.getElementById('manual-food-protein')?.value||0),carbs:Number(document.getElementById('manual-food-carbs')?.value||0),fat:Number(document.getElementById('manual-food-fat')?.value||0),source:'manual'};if(!name){showToast('Informe o nome do alimento.');break;}const calc=foodForGrams(food,grams);mealBuilder.items.push({id:uid('mealitem'),foodId:food.id,name:food.name,brand:food.brand,grams,...calc,source:'manual'});rememberFood(food);mealBuilder.manual=false;renderModal();setTimeout(()=>document.getElementById('meal-builder-items')?.scrollIntoView({behavior:'smooth',block:'nearest'}),0);showToast(`${name} adicionado. Agora há ${mealBuilder.items.length} alimento${mealBuilder.items.length===1?'':'s'} na refeição.`);} break;
-        case 'save-meal': if(mealBuilder?.items?.length){const totals=mealBuilderTotals();const items=mealBuilder.items.map(i=>({...i,id:i.id||uid('mealitem')}));data.meals.push({id:uid('meal'),date:todayKey(),time:mealBuilder.time,name:mealBuilder.name.trim()||defaultMealName(),calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,itemCount:items.length,items,createdAt:Date.now()});saveData();closeModal();render();showToast(`Refeição salva com ${items.length} alimento${items.length===1?'':'s'} e ${totals.calories} kcal.`);}else showToast('Adicione pelo menos um alimento.'); break;
+        case 'save-meal': saveMealBuilder(); break;
+        case 'edit-meal': openModal('meal',{id}); break;
+        case 'edit-saved-meal-item': openModal('meal',{id,editIndex:index});setTimeout(()=>document.getElementById('meal-food-grams')?.select(),0);break;
+        case 'delete-saved-meal-item': {
+          const meal=data.meals.find(m=>m.id===id);const item=meal?.items?.[index];
+          if(meal&&item&&confirm(`Excluir ${item.name} desta refeição?`)){
+            meal.items.splice(index,1);
+            if(meal.items.length){recalculateMeal(meal);saveData();openModal('meal-details',{id});render();showToast('Alimento excluído e totais recalculados.');}
+            else if(confirm('A refeição ficou sem alimentos. Excluir a refeição inteira?')){data.meals=data.meals.filter(m=>m.id!==id);saveData();closeModal();render();showToast('Refeição excluída.');}
+            else {recalculateMeal(meal);saveData();openModal('meal',{id});showToast('Adicione outro alimento antes de salvar.');}
+          }
+        } break;
+        case 'delete-meal-record': if(confirm('Excluir esta refeição e todos os alimentos registrados nela?')){data.meals=data.meals.filter(m=>m.id!==id);saveData();closeModal();render();showToast('Refeição excluída.');} break;
         case 'add-food': openModal('food'); break;
         case 'add-shopping': openModal('shopping'); break;
         case 'add-bill': openModal('bill'); break;
@@ -1354,7 +1604,6 @@
     const openMeal=event.target.closest('[data-open-meal]');if(openMeal){openModal('meal-details',{id:openMeal.dataset.openMeal});return;}
     const editFood=event.target.closest('[data-edit-food]');if(editFood){openModal('food',{id:editFood.dataset.editFood});return;}
     const deleteFood=event.target.closest('[data-delete-food]');if(deleteFood&&confirm('Remover este alimento do estoque?')){data.inventory=data.inventory.filter(x=>x.id!==deleteFood.dataset.deleteFood);saveData();render();return;}
-    const deleteMeal=event.target.closest('[data-delete-meal]');if(deleteMeal){data.meals=data.meals.filter(x=>x.id!==deleteMeal.dataset.deleteMeal);saveData();render();return;}
     const deleteShopping=event.target.closest('[data-delete-shopping]');if(deleteShopping){data.shopping=data.shopping.filter(x=>x.id!==deleteShopping.dataset.deleteShopping);saveData();render();return;}
     const deleteBill=event.target.closest('[data-delete-bill]');if(deleteBill){data.bills=data.bills.filter(x=>x.id!==deleteBill.dataset.deleteBill);saveData();render();return;}
     const deleteWorkout=event.target.closest('[data-delete-workout]');if(deleteWorkout){data.workouts=data.workouts.filter(x=>x.id!==deleteWorkout.dataset.deleteWorkout);saveData();render();return;}
@@ -1405,6 +1654,19 @@
     if(formId==='note-edit-form'){
       const note=(data.notes||[]).find(n=>n.id===obj.id);if(note){note.content=String(obj.content||'').trim();note.pinned=fd.has('pinned');note.updatedAt=Date.now();saveData();openModal('notes');showToast('Anotação atualizada.');}return;
     }
+    if(formId==='day-mode-form'){
+      setDayMode(obj.date,obj.mode,obj.reason,obj.expected);closeModal();render();
+      const meta=DAY_MODE_META[obj.mode]||DAY_MODE_META.normal;
+      showToast(obj.date===todayKey()?`${meta.icon} ${meta.label} aplicado hoje.`:`${meta.icon} ${meta.label} preparado para amanhã.`);return;
+    }
+    if(formId==='problem-action-form'){
+      const problem=(data.criticalProblems||[]).find(p=>p.id===obj.id);const title=String(obj.title||'').trim();
+      if(problem&&title){problem.nextActions.push({id:uid('problem-action'),title,done:false,createdAt:Date.now(),completedAt:null});problem.updatedAt=Date.now();saveData();openModal('critical-problem',{id:problem.id});showToast('Próximo passo adicionado.');}return;
+    }
+    if(formId==='problem-history-form'){
+      const problem=(data.criticalProblems||[]).find(p=>p.id===obj.id);const text=String(obj.text||'').trim();
+      if(problem&&text){problem.history.push({id:uid('problem-history'),text,createdAt:Date.now()});problem.updatedAt=Date.now();saveData();openModal('critical-problem',{id:problem.id});showToast('Atualização registrada.');}return;
+    }
     if(formId==='task-form'){
       createTask({...obj,moneyDependent:fd.has('moneyDependent')}); showToast('Tarefa salva e mantida visível na agenda.');navigate('today'); return;
     }
@@ -1421,9 +1683,7 @@
     if(formId==='meal-form'){
       if(document.activeElement?.id==='food-search-input'||document.activeElement?.id==='meal-food-grams')return;
       if(!mealBuilder?.items?.length){showToast('Adicione pelo menos um alimento.');return;}
-      const totals=mealBuilderTotals();const items=mealBuilder.items.map(i=>({...i,id:i.id||uid('mealitem')}));
-      data.meals.push({id:uid('meal'),date:todayKey(),time:obj.time||mealBuilder.time,name:obj.name||mealBuilder.name,calories:totals.calories,protein:totals.protein,carbs:totals.carbs,fat:totals.fat,itemCount:items.length,items,createdAt:Date.now()});
-      saveData();closeModal();render();showToast(`Refeição salva com ${items.length} alimento${items.length===1?'':'s'}.`);return;
+      mealBuilder.name=obj.name||mealBuilder.name;mealBuilder.time=obj.time||mealBuilder.time;saveMealBuilder();return;
     }
     if(formId==='food-form'){
       const item={id:obj.id||uid('food'),name:obj.name,quantity:Number(obj.quantity),unit:obj.unit,calories:Number(obj.calories),protein:Number(obj.protein),location:obj.location,createdAt:Date.now()};const idx=data.inventory.findIndex(x=>x.id===item.id);if(idx>=0)data.inventory[idx]={...data.inventory[idx],...item};else data.inventory.push(item);saveData();closeModal();render();showToast('Estoque atualizado.');return;
@@ -1450,7 +1710,7 @@
       const entry={id:uid('review'),date:todayKey(),wins:obj.wins,mind:obj.mind,energy:obj.energy,clothes:fd.has('clothes'),createdAt:Date.now()};const idx=data.dailyReviews.findIndex(r=>r.date===todayKey());if(idx>=0)data.dailyReviews[idx]=entry;else data.dailyReviews.push(entry);saveData();showToast('Revisão salva. Amanhã você não começa do zero.');render();return;
     }
     if(formId==='reschedule-form'||formId==='forced-reschedule-form'){
-      const t=data.tasks.find(x=>x.id===obj.id);if(t){t.date=obj.date;t.time=obj.time;t.reschedules=(t.reschedules||0)+1;t.lastRescheduleReason=obj.reason;t.status=t.reschedules>=2?'engavetada':'reagendada';saveData();closeModal();render();showToast(t.status==='engavetada'?'Tarefa reagendada e marcada como possível engavetamento.':'Tarefa reagendada uma vez.');}return;
+      const t=data.tasks.find(x=>x.id===obj.id);if(t){const protectedMode=['crisis','recovery'].includes(activeDayMode());t.date=obj.date;t.time=obj.time;t.lastRescheduleReason=obj.reason;if(protectedMode){t.protectedReschedules=(t.protectedReschedules||0)+1;t.status='reagendada';}else{t.reschedules=(t.reschedules||0)+1;t.status=t.reschedules>=2?'engavetada':'reagendada';}saveData();closeModal();render();showToast(protectedMode?'Tarefa movida sem penalização por causa do modo do dia.':t.status==='engavetada'?'Tarefa reagendada e marcada como possível engavetamento.':'Tarefa reagendada uma vez.');}return;
     }
     if(formId==='help-form'){
       const item=obj.type==='task'?data.tasks.find(x=>x.id===obj.id):dayItems(todayKey()).find(x=>x.id===obj.id);if(item)await copyAndOpenChatGPT(makeChatPrompt(item,obj.reason,obj.available));return;

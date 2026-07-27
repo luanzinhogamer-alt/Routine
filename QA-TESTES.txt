@@ -26,3 +26,63 @@ Fluxos validados em navegador móvel automatizado:
 Resultado final: nenhum erro de JavaScript nos fluxos testados.
 
 Observação: despertador e QR Code não fazem parte desta entrega, conforme solicitado.
+
+
+ROTINA 1.1
+- Sintaxe do app.js validada com Node.js.
+- Cronômetro testado por lógica de relógio real: continua reduzindo após a janela ser fechada.
+- Pausa e retomada preservam os segundos restantes.
+- Faixa persistente de foco validada.
+- Expediente Trendwear validado como bloco de contexto, sem entrar como tarefa atual.
+- Revisão recorrente da Trendwear e painel de mini tarefas validados.
+- Migração mantém os dados locais e remove apenas a antiga pendência padrão duplicada.
+
+
+ROTINA 1.2 — ALIMENTAÇÃO
+- Busca local por nome: OK
+- Busca online simulada Open Food Facts: OK
+- Seleção de alimento: OK
+- Cálculo por gramas: OK
+- Proteína, carboidrato e gordura: OK
+- Vários itens na mesma refeição: OK
+- Inclusão manual: OK
+- Migração de dados v2 para v3: OK
+- Registro final da refeição: OK
+- Teste móvel 390x844 sem erro de JavaScript: OK
+
+ROTINA 1.3 — CORREÇÃO DE REFEIÇÕES
+- JavaScript validado com Node.js: OK
+- Estrutura de dados aceita vários alimentos por refeição: OK
+- Totais recalculados a partir dos itens ao carregar: OK
+- Pressionar Enter na pesquisa não executa o salvamento final: OK
+- Botão final mostra a quantidade de alimentos: OK
+- Histórico possui acesso aos itens detalhados: OK
+- Modal detalha gramas, calorias e macronutrientes de cada item: OK
+- Migração preserva refeições detalhadas da versão 1.2: OK
+
+
+ROTINA 1.4 — BLOCO DE NOTAS
+[ ] Ícone pequeno aparece sobre a navegação sem cobrir o cronômetro.
+[ ] Anotação rápida é salva e permanece após fechar e reabrir.
+[ ] Contador do ícone corresponde ao número de anotações.
+[ ] É possível editar, fixar, desafixar e excluir.
+[ ] Transformar em tarefa cria tarefa para hoje e remove a nota.
+[ ] Backup exportado contém o campo notes.
+
+ROTINA 1.5 — refeições
+[OK] Refeição com três alimentos aparece no histórico.
+[OK] Toque no cartão abre os três alimentos registrados.
+[OK] Botões Editar e Excluir aparecem no cartão e na tela de detalhes.
+[OK] Alteração de 180 g para 200 g recalcula calorias e macros.
+[OK] Exclusão de um alimento recalcula o total da refeição.
+[OK] A refeição completa pode ser excluída mediante confirmação.
+[OK] Fluxo testado em viewport móvel de 390 × 844.
+
+
+ROTINA 1.6 — TESTES ADICIONAIS
+- Abrir modal de modo do dia e alternar entre os quatro modos.
+- Confirmar que Crise exibe apenas essenciais, compromissos e uma prioridade crítica.
+- Confirmar que atividades ocultas aparecem como protegidas e permanecem salvas.
+- Confirmar que pausar ou reagendar em Crise/Retomada não aumenta punições.
+- Abrir problema crítico, concluir ação, adicionar ação e registrar histórico.
+- Confirmar celebração especial na primeira conclusão do modo Retomada.
